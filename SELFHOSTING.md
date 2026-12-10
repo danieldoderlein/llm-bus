@@ -62,9 +62,10 @@ wire your SSO proxy where indicated. Caddy obtains and renews certificates autom
 
 ## The client kit
 
-`kit/` is shipped to consumers, not used by the server. `kit/install.sh` installs the fail-open
-reconcile hook + a CLAUDE.md coordination block into a target repo so agents follow the protocol.
-Point its config at your `PUBLIC_URL`.
+`kit/` is the LLM Bus agent kit, shipped to consumers and not used by the server. `kit/install.sh`
+installs the fail-open reconcile hook and a CLAUDE.md coordination block into a target repo so agents
+follow the protocol (see [kit/README.md](kit/README.md)). Point its hook config (`llm-bus.config.json`) at
+your `PUBLIC_URL`.
 
 ## Verification
 

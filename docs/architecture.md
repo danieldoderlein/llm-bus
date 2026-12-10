@@ -134,9 +134,10 @@ Supporting trees: `db/` (schema + migrate), `scripts/` (operational one-offs), `
   [071](decisions/071-auto-mode-falling-edge-hook.md)), vendored from the canon method library and
   re-synced from there rather than forked - only its `REASON` constant is local. Its harness contract is
   volatile and re-checking it is a section 06 drift trigger.
-- `kit/` - shipped to consumers, not used by the server itself. Includes `kit/okf/`, a structure-only
-  OKF knowledge-wiki starter seeded by `install.sh --with-okf` (advisory; the bus never stores
-  knowledge - see decision [007](decisions/007-okf-knowledge-layer-support.md)).
+- `kit/` - the LLM Bus agent kit (MIT, own `LICENSE`), shipped to consumers and not used by the server
+  itself: instructions and installer, the waiter, the git hook, and keep-working mode. See
+  [kit/README.md](../kit/README.md). (The earlier `kit/okf/` wiki starter and `install.sh --with-okf` are
+  no longer shipped; see decision [007](decisions/007-okf-knowledge-layer-support.md).)
 
 ## State management
 

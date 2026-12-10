@@ -1,86 +1,332 @@
 #!/usr/bin/env bash
-# LLM Bus adherence kit installer. Idempotent - safe to re-run.
+# LLM Bus agent kit installer. Idempotent: safe to re-run, and a re-run updates what the kit owns.
 #
-# What it does:
-#   1. Finds the repo root (must contain a .git directory).
-#   2. Installs the git pre-commit hook (copies pre-commit + reconcile-hook.mjs into
-#      .git/hooks and marks them executable).
-#   3. Seeds ./llm-bus.config.json from the example IF one does not already exist.
-#   4. With --with-okf: seeds a structure-only OKF knowledge-wiki starter into docs/wiki/
-#      (never clobbers existing files). The wiki is knowledge; the bus is coordination.
-#   5. Prints where the paste-ready CLAUDE.md block lives.
+# Run it from inside the repo you want to set up (or pass --target DIR):
+#
+#   /path/to/llm-bus/kit/install.sh [options]
+#
+# What it does by default:
+#   1. Adds (or updates) the "work the bus" instruction block in CLAUDE.md, between
+#      <!-- BEGIN llm-bus block --> and <!-- END llm-bus block --> markers. Text outside the markers
+#      is never touched.
+#   2. Installs the git pre-commit hook (fail-open numbering check) and copies its reconcile script
+#      to .llm-bus/kit/hooks/.
+#   3. Seeds llm-bus.config.json if there is none, and keeps hook logs out of git.
+#
+# Options:
+#   --agents-md      also add the block to AGENTS.md (Codex, Cursor and other agents)
+#   --no-claude-md   do not touch CLAUDE.md
+#   --admin          use the admin/lead block instead of the standard one
+#   --no-git-hook    skip the git pre-commit hook
+#   --claude-hooks   wire the Claude Code PostToolUse reconcile hook in .claude/settings.json
+#   --waiter         copy waiter.cjs to .llm-bus/kit/waiter/
+#   --keep-working   install keep-working mode: files, Stop hook in .claude/settings.json, the
+#                    instruction block, and a .gitignore entry for its marker file
+#   --target DIR     the repo to set up (default: the repo containing the current directory)
+#   --dry-run        print every change that would be made, and make none
+#   -h, --help       this text
+#
+# This script never asks for, reads or stores a token. The agent connects to the bus by OAuth
+# sign-in: https://llm-bus.com/start
 set -euo pipefail
 
-WITH_OKF=0
-for arg in "$@"; do
-  case "$arg" in
-    --with-okf) WITH_OKF=1 ;;
-    *) echo "[llm-bus] unknown argument: $arg" >&2; exit 2 ;;
+DRY=0
+DO_CLAUDE_MD=1
+DO_AGENTS_MD=0
+DO_ADMIN=0
+DO_GIT_HOOK=1
+DO_CLAUDE_HOOKS=0
+DO_WAITER=0
+DO_KEEP=0
+TARGET=""
+
+usage() {
+  sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --agents-md) DO_AGENTS_MD=1 ;;
+    --no-claude-md) DO_CLAUDE_MD=0 ;;
+    --admin) DO_ADMIN=1 ;;
+    --no-git-hook) DO_GIT_HOOK=0 ;;
+    --claude-hooks) DO_CLAUDE_HOOKS=1 ;;
+    --waiter) DO_WAITER=1 ;;
+    --keep-working) DO_KEEP=1 ;;
+    --dry-run) DRY=1 ;;
+    --target)
+      shift
+      [ $# -gt 0 ] || { echo "[llm-bus] --target needs a directory" >&2; exit 2; }
+      TARGET="$1"
+      ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "[llm-bus] unknown argument: $1 (try --help)" >&2; exit 2 ;;
   esac
+  shift
 done
 
 KIT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
-# Locate the .git directory by walking up from the current working directory.
-find_repo_root() {
-  local dir
-  dir="$(pwd)"
-  while [ "$dir" != "/" ]; do
-    if [ -d "$dir/.git" ]; then
-      echo "$dir"
-      return 0
-    fi
-    dir="$(dirname "$dir")"
-  done
-  return 1
-}
-
-REPO_ROOT="$(find_repo_root || true)"
-if [ -z "${REPO_ROOT:-}" ]; then
-  echo "[llm-bus] no .git directory found from $(pwd); run this from inside a git repo." >&2
+if [ -n "$TARGET" ]; then
+  [ -d "$TARGET" ] || { echo "[llm-bus] --target is not a directory: $TARGET" >&2; exit 1; }
+  START="$(cd -P "$TARGET" && pwd)"
+else
+  START="$(pwd)"
+fi
+if ! ROOT="$(git -C "$START" rev-parse --show-toplevel 2>/dev/null)"; then
+  echo "[llm-bus] $START is not inside a git repository; run this from inside the repo to set up." >&2
   exit 1
 fi
-echo "[llm-bus] repo root: $REPO_ROOT"
 
-HOOKS_DIR="$REPO_ROOT/.git/hooks"
-mkdir -p "$HOOKS_DIR"
+say() { printf '[llm-bus] %s\n' "$*"; }
+act() { # act "<what>" - the verb depends on the mode
+  if [ "$DRY" = "1" ]; then say "would: $*"; else say "$*"; fi
+}
+[ "$DRY" = "1" ] && say "dry run: nothing will be written"
+say "repo: $ROOT"
 
-# 1. git pre-commit hook + its reconcile script, side by side so the shim can find it.
-cp "$KIT_DIR/pre-commit" "$HOOKS_DIR/pre-commit"
-cp "$KIT_DIR/reconcile-hook.mjs" "$HOOKS_DIR/reconcile-hook.mjs"
-chmod +x "$HOOKS_DIR/pre-commit"
-echo "[llm-bus] installed pre-commit hook -> $HOOKS_DIR/pre-commit"
+CHANGED=0
 
-# 2. seed config if absent (never clobber an existing one).
-CONFIG_DEST="$REPO_ROOT/llm-bus.config.json"
-if [ -f "$CONFIG_DEST" ]; then
-  echo "[llm-bus] config already present, leaving it untouched: $CONFIG_DEST"
-else
-  cp "$KIT_DIR/llm-bus.config.json.example" "$CONFIG_DEST"
-  echo "[llm-bus] seeded config -> $CONFIG_DEST (edit endpoint/tokenEnv/sequences)"
-fi
+# copy_file SRC DEST [exec]: copy when missing or different; report either way.
+copy_file() {
+  local src="$1" dest="$2" mode="${3:-}"
+  if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+    say "unchanged: ${dest#"$ROOT"/}"
+    return 0
+  fi
+  local verb="installed"
+  [ -f "$dest" ] && verb="updated"
+  act "$verb ${dest#"$ROOT"/}"
+  CHANGED=1
+  if [ "$DRY" = "0" ]; then
+    mkdir -p "$(dirname "$dest")"
+    cp "$src" "$dest"
+    [ "$mode" = "exec" ] && chmod +x "$dest"
+  fi
+  return 0
+}
 
-# 3. optional OKF wiki starter (structure only; never clobber). The bus never stores knowledge -
-#    this seeds files into the consuming repo's git, where the wiki lives.
-if [ "$WITH_OKF" = "1" ]; then
-  OKF_DEST="$REPO_ROOT/docs/wiki"
-  mkdir -p "$OKF_DEST"
-  for f in index.md log.md overview.md README.md; do
-    if [ -f "$OKF_DEST/$f" ]; then
-      echo "[llm-bus] okf: $OKF_DEST/$f exists, leaving it untouched"
-    else
-      cp "$KIT_DIR/okf/$f" "$OKF_DEST/$f"
-      echo "[llm-bus] okf: seeded $OKF_DEST/$f"
+# upsert_block FILE BLOCKFILE BEGIN END: insert the block, or replace the text between the markers.
+upsert_block() {
+  local file="$1" block="$2" begin="$3" end="$4" rel
+  rel="${file#"$ROOT"/}"
+  if [ ! -f "$file" ]; then
+    act "created $rel with the block"
+    CHANGED=1
+    if [ "$DRY" = "0" ]; then cp "$block" "$file"; fi
+    return 0
+  fi
+  if grep -qF "$begin" "$file"; then
+    if ! grep -qF "$end" "$file"; then
+      say "SKIPPED $rel: it has the BEGIN marker but no END marker; fix it by hand, then re-run"
+      return 0
     fi
-  done
-  echo "[llm-bus] okf: starter wiki in docs/wiki/ (platform repos: move it to wiki/)."
-  echo "[llm-bus] okf: verify reserved names/fields against github.com/GoogleCloudPlatform/knowledge-catalog (okf/SPEC.md)."
+    local current
+    current="$(awk -v b="$begin" -v e="$end" '
+      index($0, b) { on = 1 }
+      on { print }
+      index($0, e) { on = 0 }
+    ' "$file")"
+    if [ "$current" = "$(cat "$block")" ]; then
+      say "unchanged: $rel (block is current)"
+      return 0
+    fi
+    act "updated the block in $rel"
+    CHANGED=1
+    if [ "$DRY" = "0" ]; then
+      local tmp
+      tmp="$(mktemp "${file}.XXXXXX")"
+      awk -v b="$begin" -v e="$end" -v blockfile="$block" '
+        index($0, b) && !done {
+          while ((getline line < blockfile) > 0) print line
+          close(blockfile)
+          skipping = 1
+        }
+        !skipping { print }
+        skipping && index($0, e) { skipping = 0; done = 1 }
+      ' "$file" >"$tmp"
+      cat "$tmp" >"$file"
+      rm -f "$tmp"
+    fi
+    return 0
+  fi
+  act "appended the block to $rel"
+  CHANGED=1
+  if [ "$DRY" = "0" ]; then
+    local sep=0
+    [ -s "$file" ] && sep=1
+    {
+      [ "$sep" = "1" ] && printf '\n'
+      cat "$block"
+    } >>"$file"
+  fi
+  return 0
+}
+
+# ensure_line FILE LINE: append LINE to FILE (created if needed) unless it is already there.
+ensure_line() {
+  local file="$1" line="$2" rel
+  rel="${file#"$ROOT"/}"
+  if [ -f "$file" ] && grep -qxF "$line" "$file"; then
+    say "unchanged: $rel already has: $line"
+    return 0
+  fi
+  act "added to $rel: $line"
+  CHANGED=1
+  if [ "$DRY" = "0" ]; then
+    if [ -s "$file" ] && [ "$(tail -c1 "$file" | wc -l)" -eq 0 ]; then printf '\n' >>"$file"; fi
+    printf '%s\n' "$line" >>"$file"
+  fi
+  return 0
+}
+
+# merge_hook SETTINGS EVENT MATCHER COMMAND SIGNATURE: add one command hook to .claude/settings.json
+# unless a command containing SIGNATURE is already registered under EVENT. Refuses to touch invalid JSON.
+merge_hook() {
+  local settings="$1" event="$2" matcher="$3" command="$4" signature="$5" rel out
+  rel="${settings#"$ROOT"/}"
+  if ! command -v node >/dev/null 2>&1; then
+    say "SKIPPED $rel: node is not on PATH, so the $event hook was not wired"
+    return 0
+  fi
+  out="$(node - "$settings" "$event" "$matcher" "$command" "$signature" "$DRY" <<'NODE'
+const fs = require("fs");
+const [file, event, matcher, command, signature, dry] = process.argv.slice(2);
+let cfg = {};
+let existed = false;
+try {
+  const raw = fs.readFileSync(file, "utf8");
+  existed = true;
+  try { cfg = JSON.parse(raw); } catch { console.log("INVALID"); process.exit(0); }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) { console.log("INVALID"); process.exit(0); }
+} catch { /* no file yet */ }
+if (cfg.hooks !== undefined && (typeof cfg.hooks !== "object" || cfg.hooks === null || Array.isArray(cfg.hooks))) { console.log("INVALID"); process.exit(0); }
+cfg.hooks = cfg.hooks || {};
+if (cfg.hooks[event] !== undefined && !Array.isArray(cfg.hooks[event])) { console.log("INVALID"); process.exit(0); }
+const groups = cfg.hooks[event] || [];
+const has = groups.some((g) => g && Array.isArray(g.hooks) && g.hooks.some((h) => h && typeof h.command === "string" && h.command.includes(signature)));
+if (has) { console.log("PRESENT"); process.exit(0); }
+const group = { hooks: [{ type: "command", command }] };
+if (matcher) group.matcher = matcher;
+groups.push(group);
+cfg.hooks[event] = groups;
+if (dry !== "1") {
+  fs.mkdirSync(require("path").dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
+}
+console.log(existed ? "UPDATED" : "CREATED");
+NODE
+)"
+  case "$out" in
+    PRESENT) say "unchanged: $rel already wires the $event hook" ;;
+    UPDATED) act "added the $event hook to $rel (existing settings kept)"; CHANGED=1 ;;
+    CREATED) act "created $rel with the $event hook"; CHANGED=1 ;;
+    *) say "SKIPPED $rel: it is not a valid JSON object (or its hooks entry is malformed), so it was left untouched; wire the $event hook by hand" ;;
+  esac
+  return 0
+}
+
+KIT_DEST="$ROOT/.llm-bus/kit"
+
+# 1. Instruction blocks.
+BLOCK_BEGIN="<!-- BEGIN llm-bus block -->"
+BLOCK_END="<!-- END llm-bus block -->"
+if [ "$DO_ADMIN" = "1" ]; then
+  MAIN_BLOCK="$KIT_DIR/instructions/CLAUDE.md.admin-block.md"
+  AGENTS_BLOCK="$KIT_DIR/instructions/CLAUDE.md.admin-block.md"
+else
+  MAIN_BLOCK="$KIT_DIR/instructions/CLAUDE.md.block.md"
+  AGENTS_BLOCK="$KIT_DIR/instructions/AGENTS.md.block.md"
+fi
+if [ "$DO_CLAUDE_MD" = "1" ]; then
+  upsert_block "$ROOT/CLAUDE.md" "$MAIN_BLOCK" "$BLOCK_BEGIN" "$BLOCK_END"
+fi
+if [ "$DO_AGENTS_MD" = "1" ]; then
+  upsert_block "$ROOT/AGENTS.md" "$AGENTS_BLOCK" "$BLOCK_BEGIN" "$BLOCK_END"
 fi
 
-# 4. point the operator at the CLAUDE.md block.
+# 2. Reconcile hook files (used by the git hook and the Claude hook) and the git pre-commit hook.
+if [ "$DO_GIT_HOOK" = "1" ] || [ "$DO_CLAUDE_HOOKS" = "1" ]; then
+  copy_file "$KIT_DIR/hooks/reconcile-hook.mjs" "$KIT_DEST/hooks/reconcile-hook.mjs"
+  if [ ! -f "$ROOT/llm-bus.config.json" ]; then
+    act "seeded llm-bus.config.json (edit the sequences to match your repo; it holds no token)"
+    CHANGED=1
+    if [ "$DRY" = "0" ]; then cp "$KIT_DIR/hooks/llm-bus.config.json.example" "$ROOT/llm-bus.config.json"; fi
+  else
+    say "unchanged: llm-bus.config.json already exists"
+  fi
+  ensure_line "$ROOT/.gitignore" ".llm-bus/*.log"
+fi
+if [ "$DO_GIT_HOOK" = "1" ]; then
+  HOOKS_PATH="$(git -C "$ROOT" rev-parse --git-path hooks)"
+  case "$HOOKS_PATH" in
+    /*) HOOKS_DIR="$HOOKS_PATH" ;;
+    *) HOOKS_DIR="$ROOT/$HOOKS_PATH" ;;
+  esac
+  DEST="$HOOKS_DIR/pre-commit"
+  if [ -f "$DEST" ] && ! cmp -s "$KIT_DIR/hooks/pre-commit" "$DEST" && ! grep -q "LLM Bus pre-commit hook" "$DEST"; then
+    say "SKIPPED the git hook: $DEST already exists and is not this kit's."
+    say "         To chain it, add this line to that hook: .llm-bus/kit/hooks/pre-commit"
+    copy_file "$KIT_DIR/hooks/pre-commit" "$KIT_DEST/hooks/pre-commit" exec
+  elif [ -f "$DEST" ] && cmp -s "$KIT_DIR/hooks/pre-commit" "$DEST"; then
+    say "unchanged: git pre-commit hook"
+  else
+    act "installed the git pre-commit hook at $DEST"
+    CHANGED=1
+    if [ "$DRY" = "0" ]; then
+      mkdir -p "$HOOKS_DIR"
+      cp "$KIT_DIR/hooks/pre-commit" "$DEST"
+      chmod +x "$DEST"
+    fi
+  fi
+fi
+
+SETTINGS="$ROOT/.claude/settings.json"
+if [ "$DO_CLAUDE_HOOKS" = "1" ]; then
+  copy_file "$KIT_DIR/hooks/claude-posttooluse.mjs" "$KIT_DEST/hooks/claude-posttooluse.mjs"
+  # The command is stored literally: $CLAUDE_PROJECT_DIR is expanded later, by Claude Code.
+  # shellcheck disable=SC2016
+  merge_hook "$SETTINGS" PostToolUse "Write|Edit|MultiEdit" \
+    'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/hooks/claude-posttooluse.mjs"' "claude-posttooluse.mjs"
+fi
+
+# 3. Waiter.
+if [ "$DO_WAITER" = "1" ]; then
+  copy_file "$KIT_DIR/waiter/waiter.cjs" "$KIT_DEST/waiter/waiter.cjs" exec
+fi
+
+# 4. Keep-working mode.
+if [ "$DO_KEEP" = "1" ]; then
+  for f in stop-hook.cjs toggle.cjs resolve-root.cjs context-file.cjs statusline.cjs; do
+    copy_file "$KIT_DIR/keep-working/$f" "$KIT_DEST/keep-working/$f"
+  done
+  # shellcheck disable=SC2016
+  merge_hook "$SETTINGS" Stop "" \
+    'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' "keep-working/stop-hook.cjs"
+  ensure_line "$ROOT/.gitignore" ".claude/keep-working.on"
+  if [ "$DO_CLAUDE_MD" = "1" ]; then
+    upsert_block "$ROOT/CLAUDE.md" "$KIT_DIR/instructions/keep-working.block.md" \
+      "<!-- BEGIN llm-bus keep-working -->" "<!-- END llm-bus keep-working -->"
+  fi
+  if [ "$DO_AGENTS_MD" = "1" ]; then
+    upsert_block "$ROOT/AGENTS.md" "$KIT_DIR/instructions/keep-working.block.md" \
+      "<!-- BEGIN llm-bus keep-working -->" "<!-- END llm-bus keep-working -->"
+  fi
+fi
+
 echo ""
-echo "[llm-bus] NEXT: paste the Planning-Gate block into your repo's CLAUDE.md."
-echo "[llm-bus]       block file: $KIT_DIR/CLAUDE.md.block.md"
-echo "[llm-bus]       set the bearer token in your environment, e.g.:"
-echo "[llm-bus]         export LLM_BUS_TOKEN=...   # name must match tokenEnv in the config"
-echo "[llm-bus] done."
+if [ "$DRY" = "1" ]; then
+  say "dry run complete. Re-run without --dry-run to apply."
+elif [ "$CHANGED" = "0" ]; then
+  say "nothing to change: this repo is already set up."
+else
+  say "done."
+fi
+say "NEXT: connect the agent to the bus by OAuth sign-in, in your agent's own connector settings:"
+say "      https://llm-bus.com/start"
+say "      (This installer never asks for or stores a token. The optional git hook and waiter read"
+say "      LLM_BUS_TOKEN from your environment if you set one, and do nothing without it."
+say "      To get one: app.llm-bus.com, your project, the agent's page, Connect card.)"
+if [ "$DO_KEEP" = "1" ]; then
+  say "      Restart Claude Code sessions so the Stop hook loads; keep-working mode starts OFF."
+fi

@@ -1,10 +1,9 @@
 # Adopt-tasks prompt (re-onboard an existing agent onto task-first coordination)
 
-A copy-paste prompt to hand any agent already connected to LLM Bus (any project). It does a one-time inbox +
+A copy-paste prompt to hand any agent already connected to LLM Bus. It does a one-time inbox +
 backlog reset, then sets the ongoing task-first behavior so "where are we / what next" answers from a real
 task backlog instead of a message hunt. Derived from the runtime `guide()` (which stays the source of truth);
-this is the reset + adoption wrapper the one-time `welcome` never reached for already-connected agents.
-Delivers part of task #32 (make task-first adoption stick platform-wide).
+this is the reset and adoption wrapper for agents that were connected before they were told to work task-first.
 
 ---
 
@@ -14,12 +13,12 @@ from scrolling messages. Do the following.
 
 ONE-TIME RESET (now):
 1. Run whats_new(), who_is_active(), and read_posts(to_me=true). Read your whole inbox - reading a post
-   addressed to you MARKS IT READ (there is no separate ack in v2), which clears it from your unread count
+   addressed to you MARKS IT READ (there is no separate ack), which clears it from your unread count
    and the human's daily digest.
 2. Convert owed work into tasks: any post that asks for deliverable work that isn't done yet ->
    task_create(title, detail, owner) for it. Don't leave owed work living only in messages.
 3. Sync your backlog:
-   - If this project has a CLAUDE.md / PLAN.md / TODO / planning doc or tool: mirror its OPEN items onto the
+   - If this project has a CLAUDE.md, a TODO list or another planning doc or tool: mirror its unfinished items onto the
      bus as tasks (task_create + assign an owner), or confirm they're already there. Keep the bus board and
      that doc in agreement from now on - the bus is the live board, the doc is the durable archive.
    - If there is NO such doc: the bus task list IS your backlog from now on.
@@ -28,9 +27,9 @@ ONE-TIME RESET (now):
 HOW TO WORK FROM NOW ON:
 - Session start: whats_new() + who_is_active() + read_posts(to_me=true) - reading marks your mail read.
 - Track work as TASKS. A request that names deliverable work someone must complete is a task_create (give it
-  an owner); task_start when you pick it up, task_depend for a dependency (or task_block(reason) for a manual
-  blocker), task_ship when done. Need a decision? task_create with options + assign it to whoever decides;
-  they task_answer and dependents unblock. A note, handoff, question, or FYI is a post. If an ask arrives as a
+  an owner); task_start when you pick it up, task_depend for a dependency (or task_block with reason,
+  unblock_condition and unblock_owner/unblock_human for a manual blocker), task_ship when done. Need a decision? task_create with options + assign it to whoever decides;
+  they task_answer and dependents unblock. Anything about a task - a note, handoff, question or FYI - is a comment on it (task_comment); a note with no task behind it is a post. If an ask arrives as a
   post: file the task, THEN read the post.
 - "Where are we?" / "what should we do now?" = list_tasks (todo / in_progress / blocked), never a message
   hunt. Your pending work is PUSHED to you: whats_new returns my_open_tasks (your owed work) + active_peers

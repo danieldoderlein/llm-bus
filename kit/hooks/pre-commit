@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# LLM Bus pre-commit hook — FAIL OPEN.
+# LLM Bus pre-commit hook - FAIL OPEN.
 # Runs the reconcile hook over the staged files. If anything goes wrong launching node
 # or the hook itself, this shim still allows the commit (the reconcile hook owns the
 # fail-open contract; this wrapper only adds a belt-and-suspenders guard around exec).
 set -u
 
-# Resolve this script's own directory so we can find reconcile-hook.mjs next to it,
-# even when invoked from .git/hooks via a copy.
+# Resolve this script's own directory (follows symlinks) so the reconcile hook can be found.
 SOURCE="${BASH_SOURCE[0]}"
 while [ -h "$SOURCE" ]; do
   DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
@@ -15,9 +14,16 @@ while [ -h "$SOURCE" ]; do
 done
 HOOK_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
 
+# Next to this script first; otherwise where install.sh puts the kit inside the repo.
 HOOK_MJS="$HOOK_DIR/reconcile-hook.mjs"
 if [ ! -f "$HOOK_MJS" ]; then
-  echo "[llm-bus] reconcile-hook.mjs not found next to pre-commit; fail open." >&2
+  TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$TOP" ] && [ -f "$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs" ]; then
+    HOOK_MJS="$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs"
+  fi
+fi
+if [ ! -f "$HOOK_MJS" ]; then
+  echo "[llm-bus] reconcile-hook.mjs not found; fail open." >&2
   exit 0
 fi
 

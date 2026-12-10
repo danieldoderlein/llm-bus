@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// LLM Bus reconcile hook — FAIL OPEN.
+// LLM Bus reconcile hook - FAIL OPEN.
 //
 // Purpose: when an agent (or a human) is about to commit/write a governed file whose
-// name carries a number (e.g. docs/decisions/045-foo.md, migrations/0038_init.sql),
+// name carries a number (e.g. docs/adr/045-foo.md, migrations/0038_init.sql),
 // best-effort check the central LLM Bus ledger for a collision on that number. The
 // service is a CONVENIENCE, never a gate: if it is slow, down, misconfigured, or returns
 // anything unexpected, this hook prints a warning, records the skip, and EXITS 0. It must
@@ -47,7 +47,7 @@ function record(file, line) {
 
 /**
  * Load config from $LLM_BUS_CONFIG (a path) or ./llm-bus.config.json.
- * Returns null if absent/unparseable — caller treats that as "fail open, do nothing".
+ * Returns null if absent/unparseable - caller treats that as "fail open, do nothing".
  */
 function loadConfig() {
   const path = process.env.LLM_BUS_CONFIG || join(cwd(), "llm-bus.config.json");
@@ -126,7 +126,7 @@ function candidateFiles(argv) {
       });
       return out.split("\n").map((s) => s.trim()).filter(Boolean);
     } catch {
-      return []; // not a git repo / git missing — nothing to check, proceed
+      return []; // not a git repo / git missing - nothing to check, proceed
     }
   }
   return [];
@@ -182,7 +182,7 @@ function unwrap(result) {
  * Ask the service about `number` for `sequence`. Resolves to one of:
  *   { state: "claimed", by, next }  number already claimed (collision candidate)
  *   { state: "free", claimedId }    we claimed it just now (self-healing)
- * Throws on ANY error/timeout — caller maps that to UNREACHABLE (fail open).
+ * Throws on ANY error/timeout - caller maps that to UNREACHABLE (fail open).
  */
 async function checkAndClaim(cfg, token, sequence, number) {
   const controller = new AbortController();
@@ -266,14 +266,14 @@ async function checkAndClaim(cfg, token, sequence, number) {
 
 async function handleFile(file, cfg, token) {
   const sequence = matchSequence(file, cfg.sequences);
-  if (!sequence) return 0; // not governed — nothing to do
+  if (!sequence) return 0; // not governed - nothing to do
 
   const number = governedNumber(file);
-  if (number === null) return 0; // no number in name — nothing to reconcile
+  if (number === null) return 0; // no number in name - nothing to reconcile
 
   // Global override escape hatch: proceed unconditionally, but leave a trail.
   if (process.env.LLM_BUS_OVERRIDE === "1") {
-    notice(`override-used: LLM_BUS_OVERRIDE=1 — skipping reconcile for ${file}`);
+    notice(`override-used: LLM_BUS_OVERRIDE=1 - skipping reconcile for ${file}`);
     record("overrides.log", `override ${sequence} ${number} ${file}`);
     return 0;
   }
@@ -302,7 +302,7 @@ async function handleFile(file, cfg, token) {
   }
 
   if (outcome.state === "mine") {
-    return 0; // already claimed by you — the normal claim-then-write flow
+    return 0; // already claimed by you - the normal claim-then-write flow
   }
 
   if (outcome.state === "claimed") {
@@ -317,7 +317,7 @@ async function handleFile(file, cfg, token) {
   }
 
   notice(
-    `reconciled ${sequence}: ${file} — you had not claimed #${number}; allocated ${outcome.claimedFormatted} on the ledger (rename if needed).`,
+    `reconciled ${sequence}: ${file} - you had not claimed #${number}; allocated ${outcome.claimedFormatted} on the ledger (rename if needed).`,
   );
   return 0;
 }

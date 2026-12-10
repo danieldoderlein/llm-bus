@@ -15,7 +15,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const HOOK = join(here, "..", "kit", "reconcile-hook.mjs");
+const HOOK = join(here, "..", "kit", "hooks", "reconcile-hook.mjs");
 
 const failures: string[] = [];
 function check(cond: boolean, msg: string): void {

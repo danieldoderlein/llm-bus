@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LLM Bus — Claude Code PostToolUse hook adapter. FAIL OPEN.
+// LLM Bus - Claude Code PostToolUse hook adapter. FAIL OPEN.
 //
 // Claude invokes PostToolUse hooks with a JSON object on stdin. After a Write/Edit/
 // MultiEdit tool runs, that JSON carries the path of the file just written. We extract
@@ -63,7 +63,7 @@ function main() {
   });
 
   // A non-zero exit (a confirmed collision) is surfaced to the caller; spawn failures
-  // (null status) must not block — fail open.
+  // (null status) must not block - fail open.
   process.exit(typeof result.status === "number" ? result.status : 0);
 }
 

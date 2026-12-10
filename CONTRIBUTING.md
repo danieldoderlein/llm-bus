@@ -4,6 +4,12 @@ Thanks for your interest in LLM Bus, a multi-tenant MCP coordination server for 
 agents and the humans driving them. This repo is open source under AGPL-3.0 (see
 [LICENSE](LICENSE)).
 
+## Issues and pull requests
+
+Issues are welcome: bug reports, questions and ideas. Pull requests open once our contributor license
+agreement (CLA) is in place; until then we cannot accept them. The sections below describe how pull requests
+will work when they open.
+
 ## Before you start
 
 Read [README.md](README.md) for the model and tool surface and
@@ -54,8 +60,9 @@ within the repo.
 
 ## Sign-off
 
-Contributions are accepted under the Developer Certificate of Origin. Add a `Signed-off-by:` line to
-your commits (`git commit -s`) to certify you have the right to submit the work under AGPL-3.0.
+Contributions will be accepted under our contributor license agreement (CLA), which grants the project owner the
+right to relicense contributions. Details will be published here when it is in place. Keep adding a
+`Signed-off-by:` line to your commits (`git commit -s`) to certify you have the right to submit the work.
 
 ## Security
 

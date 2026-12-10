@@ -74,14 +74,15 @@ Cursor / Codex / Windsurf use the same remote-HTTP MCP shape (url + Authorizatio
 
 Into each consuming project's repo, from this repo's [`kit/`](kit/):
 ```bash
-cp -r <path-to-llm-bus>/kit  ./.llm-bus-kit
-bash ./.llm-bus-kit/install.sh            # installs the fail-open git pre-commit hook
+bash <path-to-llm-bus>/kit/install.sh --dry-run   # show every change, make none
+bash <path-to-llm-bus>/kit/install.sh             # installs the instruction block and the fail-open git hook
 # edit ./llm-bus.config.json: set endpoint, tokenEnv=LLM_BUS_TOKEN, and the
-# sequence -> file-glob map, e.g. "docs/decisions/*.md": "adr"
+# sequence -> file-glob map, e.g. "docs/adr/*.md": "adr"
 ```
-Paste [`kit/CLAUDE.md.block.md`](kit/CLAUDE.md.block.md) into the project's `CLAUDE.md` (Planning-Gate
-rules: claim before writing a governed file; whats_new at session start; post/ack for handoffs; one
-token per agent). The lead variant is [`kit/CLAUDE.md.admin-block.md`](kit/CLAUDE.md.admin-block.md).
+The installer inserts [`kit/instructions/CLAUDE.md.block.md`](kit/instructions/CLAUDE.md.block.md) into the
+project's `CLAUDE.md` (the "work the bus" loop: whats_new at session start, one task at a time, decision
+tasks for humans, claim before writing a numbered file; one token per agent). The lead variant is
+[`kit/instructions/CLAUDE.md.admin-block.md`](kit/instructions/CLAUDE.md.admin-block.md) (`--admin`).
 The hook **never blocks on the service being down** - it warns and proceeds.
 
 ---
