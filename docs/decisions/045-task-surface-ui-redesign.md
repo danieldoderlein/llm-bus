@@ -15,7 +15,7 @@ line gains colon labels, the filter bar gains an assignee filter). Number claime
 Field feedback (the Project B project agent, with board screenshots) called the shipped v2 `/admin/tasks`
 visuals unworkable, and the operator asked for a deliberate UI session: use a critic on layout, information
 structure, and action-button placement; make it look professional with spacing per the design system; then
-apply the same to the responsive version, because **most users drive their bus tasks on a phone**.
+apply the same to the responsive version, because **most users drive their tasks on a phone**.
 
 An independent design critic plus a rendered-and-screenshotted review (desktop 1280, mobile 375, across
 board / detail-decision / detail-plain / detail-done / create / filtered) found two P0 failures and systemic

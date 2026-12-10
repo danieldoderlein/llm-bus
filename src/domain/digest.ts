@@ -262,7 +262,7 @@ const WAITING_ON_YOU_CAP = 20; // decision 074, capped like the plate above - an
   // my_open_tasks: the task is somebody else's work, and yours is the one thing standing in front of it.
   const waitingRes = await client.query<{ task_id: string; title: string; unblock_condition: string | null; total: string }>(
     // TERMINAL TASKS ARE EXCLUDED, and that exclusion is load-bearing. A blocker row is not resolved when
-    // its task is shipped or cancelled - prod carries exactly that shape today (llm-bus task 384: cancelled
+    // its task is shipped or cancelled - prod carries exactly that shape today (a real task: cancelled
     // on 2026-08-13, its manual block still open) - so without this clause a block on a task that later
     // goes terminal would sit on its owner's plate forever, and no amount of doing the work could clear it.
     // A queue you cannot empty is the failure 074 exists to prevent, not one to reproduce in its own fix.

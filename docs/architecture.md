@@ -323,7 +323,7 @@ name is never identity (invariant 1). `task_blockers` carries four additive null
 `ON DELETE SET NULL` with the name as the surviving display snapshot (invariant 6). The block then lands on
 that owner's plate as `whats_new.waiting_on_you`, excluding terminal tasks - a block on a cancelled task
 could never be cleared by doing the work - and reporting its true total when the cap cuts it. **Known gap,
-open as bus task #1262:** `unblock_owner_id` has no HUMAN-facing surface; a block naming a person reaches the
+open:** `unblock_owner_id` has no HUMAN-facing surface; a block naming a person reaches the
 agent channel only, and decision 076 files it under "not yours to action" in that person's digest.
 A DECISION is a task carrying `options`; `task_answer` records
   the choice + completes it + delivers to every dependent's assignee (which unblocks them, blocked being

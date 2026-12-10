@@ -198,7 +198,7 @@ async function main(): Promise<void> {
   );
   const mBoard = await listTasksForOwnerBoard(M.id);
   check(mBoard.some((t) => t.taskId === tM.taskId), "member M's board shows a task assigned to M");
-  // Decision 078 (ruling 2026-08-30-3): a member READS the whole project. What the board must still do is
+  // Decision 078: a member READS the whole project. What the board must still do is
   // tell them which rows are theirs - seeing is not owning, and the write assertions further down are what
   // enforce the difference.
   check(mBoard.some((t) => t.taskId === tAgent.taskId), "member M's board shows an agent-assigned task too (078)");
@@ -209,7 +209,7 @@ async function main(): Promise<void> {
   );
   check((await listTasksForOwnerBoard(X.id)).length === 0, "a non-member's task board is empty");
 
-  // ── 7b. A block that names a PERSON is visible as such on their board (074, ruling 2026-08-30-1) ──
+  // ── 7b. A block that names a PERSON is visible as such on their board (074) ──
   // Until now a block naming a human reached no human surface at all: the agent arm was delivered via
   // whats_new.waiting_on_you and the person was told nowhere. On the board the row was indistinguishable
   // from any other blocked task, so the one person who could clear it had no way to pick it out.

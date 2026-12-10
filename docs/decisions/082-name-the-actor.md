@@ -24,7 +24,7 @@ and second person only resolve when speaker and listener are both fixed, and on 
 
 **Name the party.** `AGENT commits the line, leaves the other files` / `HUMAN commits it themselves` /
 `NOBODY acts - human is mid-change and knows`. Where several could act, use the name: `BOB reviews`,
-`ai-claude-daniel deploys`. This binds option labels, task titles and detail, posts, and any example an
+`agent-1 deploys`. This binds option labels, task titles and detail, posts, and any example an
 agent writes for someone else to read.
 
 It is carried on three surfaces, because the agents that need it are mostly not ours:

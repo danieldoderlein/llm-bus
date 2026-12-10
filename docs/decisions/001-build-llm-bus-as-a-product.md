@@ -5,7 +5,7 @@
 
 ## Decision
 
-Build **LLM Bus** (working name "yolo") as a dedicated, productizable service: a hosted,
+Build **LLM Bus** (under a working codename) as a dedicated, productizable service: a hosted,
 multi-tenant MCP coordination plane for independent AI agents and the humans driving them
 (collision-free atomic ID allocation, presence, an attributable prose handoff channel, advisory
 file leases, a task graph, a queryable event ledger). It lives in its own git repository with its
@@ -34,7 +34,7 @@ whole build story and its own governance.
 - This repository owns LLM Bus's source, tests, ops runbook, and governance (CLAUDE.md, README,
   USING.md, ops/README.md).
 - The product **name** was deferred at conception: a candidate sweep found the clean-`.io` real-word
-  space saturated and "yolo" unsuitable as a codename (it reads as "no guardrails"). Resolved later to
+  space saturated and the working codename unsuitable (it reads as "no guardrails"). Resolved later to
   **LLM Bus** (decision 012).
 
 ## Follow-ups

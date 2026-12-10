@@ -24,18 +24,18 @@ is available; `llmbus.com` is parked/for-sale (not a live product).
 
 **Rename timing:** do the rename cutover NOW, before the commercial launch - the name is locked and
 there are far fewer deployed clients to migrate now than post-launch, and launching commercially under
-the real brand (LLM Bus / `example.com`) beats launching as "LLM Bus/yolo" and renaming later. The
+the real brand (LLM Bus / `example.com`) beats launching under the codename and renaming later. The
 dual-accept window below covers the existing dogfood rigs.
 
 **Cutover progress.** Phase 1 (brand/display + client-template strings: package name `@llm-bus/server`,
 healthz/log/admin brand, the `.mcp.json` key `llm-bus`, env var `LLM_BUS_TOKEN`, MCP server name
 `llm-bus`, kit contract `.llm-bus`/`llm-bus.config.json`, docs) executed 2026-06-17 with `npm run verify`
 green (15 tests); lockstep tests updated (smoke `.mcp.json` key, hook.failopen contract, admin.crud
-export line). Shipped with `PUBLIC_URL` still emitting `yolo.example.com`, so no dead host. Deliberate
-non-renames: the `yolo` prod DB and `llm_bus` test DB (internal infra), historical decision
-filenames, the `yolo_admin` cookie. Phase 2 (host/endpoint `yolo.example.com` -> `example.com`:
+export line). Shipped with `PUBLIC_URL` still emitting the old host, so no dead host. Deliberate
+non-renames: the prod and test DB names (internal infra), historical decision
+filenames, the admin session cookie name. Phase 2 (host/endpoint old host -> `example.com`:
 `PUBLIC_URL`/`ALLOWED_HOSTS` flip + a Caddy vhost serving both hosts with the header-strip intact +
-kit/doc endpoint literals) is the coordinated deploy step on `the deploy host`, with the old host kept alive
+kit/doc endpoint literals) is the coordinated deploy step on the hosting VM, with the old host kept alive
 until the dogfood rigs update their `.mcp.json` url.
 
 ## Decision (the bus-metaphor rationale that led here)
@@ -106,7 +106,7 @@ are live (it is blocked on the pick, not on the engineering).
 ## Context
 
 PLAN milestone 1 always flagged that earlier real-word names were taken several times over and the
-clean `.io` space was saturated, and that the "yolo" codename reads as "no guardrails". The owner's
+clean `.io` space was saturated, and that the working codename reads as "no guardrails". The owner's
 instinct ("the bus") is the right metaphor; the research finding was that descriptive names in this
 space are already taken, so coin around the metaphor instead.
 

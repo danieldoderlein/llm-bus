@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   const rAbsent = await getA(`${base}/admin/connection-status`);
   check(rAbsent.status === 404, `absent id expected 404, got ${rAbsent.status}`);
 
-  // (5) Bound-human wins over the provisioner (decision 052 follow-up, bus task 508). An agent PROVISIONED
+  // (5) Bound-human wins over the provisioner (decision 052 follow-up). An agent PROVISIONED
   // under owner A but BOUND to a different human M (human_owner_id != owner_id) must display as M/agent, not
   // A/agent. A still SEES the row via the project-owner branch of the reprove predicate, so this exercises
   // the divergence the OI-7 rebind masks in live data. Called directly (the actor string is the assertion).

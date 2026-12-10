@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   );
 
   // ── 5. A block on a task that goes TERMINAL leaves the owner's plate ──
-  // Found on prod immediately after 074 deployed: llm-bus task 384 is cancelled and its manual block is
+  // Found on prod immediately after 074 deployed: a real task is cancelled and its manual block is
   // still open, because nothing resolves blockers when a task ships or is cancelled. Without this the owner
   // would carry an item they can NEVER clear by doing the work - a queue that only grows, which is exactly
   // the failure 074 was built to prevent rather than reproduce.

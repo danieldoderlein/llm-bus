@@ -3,7 +3,7 @@
 **Date:** 2026-08-30
 **Status:** Accepted, refined by [080](080-granting-the-project-admin-role.md) - which supplies the grant path this decision assumed existed; its admin half could not fire until then. Amends [037](037-multi-human-project-membership.md)'s membership scoping and the
 membership half of [039](039-v2-tasks-decisions-as-tasks.md). Number claimed on the bus
-(`claim("decisions")` -> 078). Operator-raised and operator-ruled (ruling 2026-08-30-3, bus task #1323).
+(`claim("decisions")` -> 078). Operator-raised and operator-ruled.
 
 ## Context
 
@@ -67,7 +67,7 @@ Every mutation stays on `loadOwnedProject`. Reading is not administering.
 
 - **The problem in OI-35 is deleted, not carved around.** Once a member can open any task in the project, the
   daily brief's deep link resolves and the dead-link case does not exist. The operator's second point stands
-  on its own and is recorded as ruling 2026-08-30-3: **if you need a person to act, give them a task.** A
+  on its own and is recorded as an operator ruling: **if you need a person to act, give them a task.** A
   block naming a human is an agent reporting that it is stuck; it is not a way to assign work.
 - **Blast radius: ~~one person~~ THREE memberships across two people. CORRECTED 2026-08-31, and the
   original number here was wrong.** What this file said, and what the operator was told before he ruled:

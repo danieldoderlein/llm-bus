@@ -9,7 +9,7 @@ Records the additive `tasks.created_by_owner_id` column. Number claimed on the b
 
 ## Context
 
-Two operator tasks on the `/admin/tasks` surface (bus tasks 540, 541):
+Two operator tasks on the `/admin/tasks` surface (two board-surface tasks):
 
 - **540 (UI color / design system).** The admin UI's colours/spacing are ad-hoc; there is no formal
   "design system" beyond the token module (026) and the public `/brand` page. The concrete ask: when a

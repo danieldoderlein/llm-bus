@@ -14,7 +14,7 @@ min and capped at 2000.
 That map is **process-local and non-durable**, which makes a connected agent's bus session fragile in exactly
 the way that matters for "connect an agent and leave it running to watch it coordinate":
 
-- **Every deploy restarts the process** (`systemctl restart yolo.service`), wiping the map.
+- **Every deploy restarts the process** (a service restart), wiping the map.
 - **A >10-min idle gap** reaps the session.
 
 After either, the server correctly returns `404 unknown session` - but the MCP SDK client (1.29.0) does **not

@@ -1,7 +1,7 @@
 # 058 - Sticky task-board filters: default @me across all projects, persisted selection, empty-state escape chain
 
 **Date:** 2026-08-14
-**Status:** Accepted (operator-directed, bus task #611). Refines
+**Status:** Accepted (operator-directed). Refines
 [050](050-task-board-at-scale.md) (the assignee filter and board-at-scale behavior it introduced).
 Number claimed on the bus (`claim("decisions")` -> 058). Ships operator task #611.
 
@@ -34,7 +34,7 @@ and `src/admin/session.ts`. No schema change, no new query, no widening of the m
    static hint notes that actionable lists sort oldest-first (longest-waiting on top).
 
 2. **Sticky selection via a persistent nav cookie.** The project + assignee selection is persisted in
-   a browser cookie (`__Host-yolo_board` in prod / `yolo_board` in dev), reusing decision 027's `aud`
+   a browser cookie (a host-prefixed board cookie in prod and a plain one in dev), reusing decision 027's `aud`
    client-held nav-cookie pattern: HttpOnly, SameSite=Lax, Path=/, a one-year Max-Age (survives
    deploys and session expiry - "stick as far as possible"), Secure in prod. The cookie is **never**
    identity or authz (invariant 1); it only drives a render-level narrowing of the already

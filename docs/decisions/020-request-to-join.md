@@ -37,7 +37,7 @@ Add a requester-initiated, owner-approved path into a project - the pull counter
   with id-route ownership re-proof (404 on mismatch, no 403 oracle), CSRF on POST, HTML via `esc()`.
 - Email is outbound-only - an event relay with "click here" deep links into the signed-in dashboard;
   no inbound, no IMAP, no reply-to-approve. The SMTP sender gains optional AUTH LOGIN over TLS
-  (`SMTP_USER`/`SMTP_PASSWORD`, the password from Secret Manager `YOLO_SMTP_PASSWORD`), falling back to
+  (`SMTP_USER`/`SMTP_PASSWORD`, the password from the operator's secret store), falling back to
   the relay when unset. The credential and authenticated path are operational and excluded from the
   public curation; the open engine keeps the creds-free relay/noop seam.
 

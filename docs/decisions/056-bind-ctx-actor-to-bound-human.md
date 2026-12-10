@@ -1,7 +1,7 @@
 # 056 - Bind ctx.actor to the bound human (Part B of 054)
 
 **Date:** 2026-08-13
-**Status:** Accepted (operator-approved via bus task #525, option a: "Bind ctx.actor to the human +
+**Status:** Accepted (operator-approved, option a: "Bind ctx.actor to the human +
 backfill snapshots"). Refines [018](018-global-handle-identity.md) (the single identity composition
 point) and [054](054-unify-qualified-actor-on-bound-human.md) (its Part B, tracked in OI-11). Number
 claimed on the bus (`claim("decisions")` -> 056). Refined by

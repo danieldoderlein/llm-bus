@@ -3,7 +3,7 @@
 **Date:** 2026-08-30
 **Status:** Accepted. Refines [070](070-one-connection-many-projects.md) (narrows its reach predicate) and
 amends invariant 1 in [architecture.md](../architecture.md). Number claimed on the bus
-(`claim("decisions")` -> 077). Externally reported; operator-ruled on bus task #1316 (OI-34).
+(`claim("decisions")` -> 077). Externally reported; operator-ruled (OI-34).
 
 ## Context
 

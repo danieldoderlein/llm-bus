@@ -1705,7 +1705,7 @@ export function tasksPage(
     if (Array.isArray(t.options) && t.options.length) items.push(`<span class="badge decide">decision</span>`);
     // Decision 074 named a person as the owner of an unblock and then told only agents. On the board that
     // row was indistinguishable from any other blocked task, so the one person who could clear it had no way
-    // to spot it (ruling 2026-08-30-1). It is deliberately its own badge rather than folded into "for <you>":
+    // to spot it. It is deliberately its own badge rather than folded into "for <you>":
     // the task is someone else's work and the assignee line must keep saying so.
     if (t.waitingOnMe) items.push(`<span class="badge decide">waiting on you</span>`);
     if (t.lane) items.push(`<span class="k">lane</span> <span class="v">${esc(t.lane)}</span>`);

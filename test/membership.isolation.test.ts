@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     "owner A (supervisor) must see ALL three tasks in the project",
   );
 
-  // Decision 078 (ruling 2026-08-30-3): MEMBERSHIP MEANS SEEING THE PROJECT. This assertion is the reverse
+  // Decision 078: MEMBERSHIP MEANS SEEING THE PROJECT. This assertion is the reverse
   // of what it said under 037, and the reversal is the decision, not a weakening - a member could already
   // open the project, read its roster and CREATE tasks in it while this predicate hid every task but their
   // own, so they could add a task to a board they could not read. What did NOT move is every isolation

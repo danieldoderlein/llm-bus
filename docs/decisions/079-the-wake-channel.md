@@ -92,7 +92,7 @@ patience are not in tension: the expensive thing and the held thing are differen
   an agent can answer a decision addressed to a person, and has done so seven times including a spend
   ceiling - should be closed before this is leaned on hard.
 - Not built here: delegated decision authority (a "decision agent" with a spending limit). Noted as an
-  idea; it needs per-project configuration and it needs OI-40's boundary to be real first. **[RETIRED 2026-09-01 - ruling 2026-09-01-3 closed OI-40 as INTENDED behaviour ("a coordination rig, not a dictatorship"), so this is no longer a live gate; kept as the reasoning at the time.]**
+  idea; it needs per-project configuration and it needs OI-40's boundary to be real first. **[RETIRED 2026-09-01 - the operator closed OI-40 as INTENDED behaviour ("a coordination rig, not a dictatorship"), so this is no longer a live gate; kept as the reasoning at the time.]**
 - `db/schema.sql` gains a function and a trigger, both additive and idempotent (`CREATE OR REPLACE`,
   `DROP TRIGGER IF EXISTS`), so the production migration is a no-op re-run.
 - Two new test files (59 total). Every case pins ELAPSED TIME, because a waiter that woke instantly and

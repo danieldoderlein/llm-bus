@@ -3,7 +3,7 @@
 **Date:** 2026-08-12
 **Status:** Accepted (operator-directed, 2026-08-12). Refines
 [041](041-task-board-list-and-detail.md) (the task detail page's link rendering). Number claimed on the bus
-(`claim("decisions")` -> 051). Closes bus task 457.
+(`claim("decisions")` -> 051). Closes an operator task.
 
 ## Context
 

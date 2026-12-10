@@ -310,7 +310,7 @@ async function main(): Promise<void> {
   if (!bindRow.rows[0] || Number(bindRow.rows[0].human_owner_id) !== ctx.owner!.id)
     errors.push(`admin_provision must bind human_owner_id to the project owner (decision 038): ${JSON.stringify(bindRow.rows[0])}`);
 
-  // Cross-human derivation (decision 052 follow-up, bus task 508): an agent PROVISIONED under this project's
+  // Cross-human derivation (decision 052 follow-up): an agent PROVISIONED under this project's
   // owner but BOUND to a DIFFERENT human must surface under the BOUND human on BOTH list_participants and
   // who_is_active - the COALESCE(human_owner_id, owner_id) the access page already uses. Seed the divergence
   // on the teammate participation ONLY, so the bare-label `tester` (owner has no handle) must stay bare.

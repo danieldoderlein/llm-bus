@@ -9,7 +9,7 @@ const EnvSchema = z
     PUBLIC_URL: z.string().default("http://127.0.0.1:8787"),
     NODE_ENV: z.string().default("development"),
     // Header (lower-case; Node lower-cases header names) carrying the SSO-verified email for
-    // /admin. Trusted only because Caddy strips any client-supplied copy (see ops/caddy/yolo.caddy).
+    // /admin. Trusted only because Caddy strips any client-supplied copy (see the reverse-proxy config).
     ADMIN_EMAIL_HEADER: z.string().default("x-auth-request-email"),
 
     // --- Hosted (Cloud Run + Cloud SQL) options. All optional; unset = current VM behavior. ---
@@ -81,7 +81,7 @@ const EnvSchema = z
       .optional(), // e.g. "LLM Bus <bus@example.com>"
     // Optional authenticated send (support@ via a Gmail app password). When both are set the sender
     // does AUTH LOGIN over TLS; unset = the IP-allowlisted relay. SMTP_PASSWORD comes from Secret
-    // Manager (YOLO_SMTP_PASSWORD), never committed; SMTP_USER from the unit. Operational, private.
+    // Manager (the SMTP password), never committed; SMTP_USER from the unit. Operational, private.
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     // Secret keying the HMAC that signs the daily-digest settings/unsubscribe magic links (decision 025).

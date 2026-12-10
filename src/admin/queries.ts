@@ -1065,8 +1065,7 @@ export interface OwnerBoardTask {
   status: string; // effective status (blocked derived)
   assignee: string | null; // owner_name display snapshot (invariant 6: survives assignee deletion)
   mine: boolean; // assigned to THIS session owner as the human assignee
-  /** An OPEN block on this task names THIS session owner as the human who has to lift it (decision 074,
-   *  ruling 2026-08-30-1). Distinct from `mine`: the task is somebody else's work, and this person is the
+  /** An OPEN block on this task names THIS session owner as the human who has to lift it (decision 074). Distinct from `mine`: the task is somebody else's work, and this person is the
    *  one thing standing in front of it - conflating the two would put another team's task in a
    *  filter that means "assigned to me". */
   waitingOnMe: boolean;
@@ -1173,7 +1172,7 @@ export async function listTasksForOwnerBoard(
          LEFT JOIN project_members pm ON pm.project_id = pr.id AND pm.owner_id = $1
         WHERE (
                 pr.owner_id = $1
-                -- Decision 078 (ruling 2026-08-30-3): membership means SEEING the project. A member could
+                -- Decision 078: membership means SEEING the project. A member could
                 -- already open the project, read its roster and CREATE tasks in it while this predicate hid
                 -- every task but their own, so they could add a task to a board they could not read. The
                 -- WRITE path is deliberately not widened with it (task-writes.ts): read the project, act on
@@ -1340,7 +1339,7 @@ export async function loadOwnerBoardTask(
       WHERE t.id = $2 AND t.project_id = $3
         AND (
               pr.owner_id = $1
-              -- Decision 078 (ruling 2026-08-30-3): membership means SEEING the project. A member could
+              -- Decision 078: membership means SEEING the project. A member could
               -- already open the project, read its roster and CREATE tasks in it while this predicate hid
               -- every task but their own, so they could add a task to a board they could not read. The
               -- WRITE path is deliberately not widened with it (task-writes.ts): read the project, act on
@@ -1614,7 +1613,7 @@ export interface OwnerAwaitingNeed {
 /** Decision 074 named a HUMAN as the owner of a block's unblock and then delivered that only to AGENTS
  *  (whats_new.waiting_on_you). A block naming a person reached no human surface at all, so it sat until
  *  someone happened to open that task's detail page - the exact dead end 074 was written to close, surviving
- *  in its own fix. Operator ruling 2026-08-30-1: it goes in NEEDS YOU in the brief, and on the board. */
+ *  in its own fix. Operator ruling: it goes in NEEDS YOU in the brief, and on the board. */
 export interface OwnerWaitingNeed {
   taskId: number;
   title: string;
@@ -1706,7 +1705,7 @@ export async function ownerNeedsYou(ownerId: number, opts: { projectId?: number 
         ORDER BY p.created_at DESC LIMIT ${NEEDS_CAP}`,
       [ownerId, NEEDS_INFORMATIONAL_TAGS, projectId],
     ),
-    // WAITING ON YOU (decision 074's human arm, operator ruling 2026-08-30-1): open blocks that named THIS
+    // WAITING ON YOU (decision 074's human arm): open blocks that named THIS
     // HUMAN as the owner of the unblock. Scoped by the NAMED human, like `awaiting` above and unlike the
     // owner-scoped buckets, because the point of the bucket is "someone's work is stopped until YOU act" -
     // which is true in a project you are merely a member of. That is safe rather than a widening: task_block

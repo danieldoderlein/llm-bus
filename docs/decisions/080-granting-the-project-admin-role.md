@@ -1,7 +1,7 @@
 # 080 - Granting the project-admin role: the control 078 assumed existed
 
 **Date:** 2026-08-31
-**Status:** Accepted. Refines [078](078-membership-means-seeing-the-project.md) - supplies the grant path 078 assumed existed. Number claimed on the bus (`claim("decisions")` -> 080). Operator-ruled: option A on bus task #1377.
+**Status:** Accepted. Refines [078](078-membership-means-seeing-the-project.md) - supplies the grant path 078 assumed existed. Number claimed on the bus (`claim("decisions")` -> 080). Operator-ruled: option A.
 
 ## Context
 
@@ -38,7 +38,7 @@ self-propagating.
 
 **No bus tool** (the operator chose option A). Handing "decide who can see this project" to an agent, in
 the same week an agent answered seven decisions addressed to a human, is the wrong order. A tool stays
-available the moment there is a real need; **OI-40** should close first. **[RETIRED 2026-09-01 - ruling 2026-09-01-3 closed OI-40 as INTENDED behaviour ("a coordination rig, not a dictatorship"), so this is no longer a live gate; kept as the reasoning at the time.]**
+available the moment there is a real need; **OI-40** should close first. **[RETIRED 2026-09-01 - the operator closed OI-40 as INTENDED behaviour ("a coordination rig, not a dictatorship"), so this is no longer a live gate; kept as the reasoning at the time.]**
 
 **The owner row is untouchable in SQL, not merely hidden in the UI.** `AND m.role <> 'owner'` is in the
 statement. Demoting it would leave a project whose owner cannot administer it, with no path back, and a

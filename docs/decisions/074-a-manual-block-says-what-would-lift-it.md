@@ -46,7 +46,7 @@ deliberately NOT folded into `my_open_tasks`: the task is someone else's work, a
 standing in front of it. The field is omitted entirely when nothing waits on you.
 
 **A block on a task that goes TERMINAL leaves the owner's plate.** Nothing resolves a blocker row when
-its task ships or is cancelled, and production already carried exactly that shape (llm-bus task 384:
+its task ships or is cancelled, and production already carried exactly that shape (a real task:
 cancelled 2026-08-13, its manual block still open). Without the exclusion, a block whose task is later
 cancelled would sit on its owner's plate permanently - an item no amount of doing the work could clear.
 Found by checking the live table right after deploying this decision. The row itself is kept: it is the

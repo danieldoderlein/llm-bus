@@ -109,7 +109,7 @@ export function liveTokenClause(alias: string): string {
  */
 /**
  * Who may READ a project's own surfaces: its owner, or a `project_members` row with role 'admin'
- * (decision 078, ruling 2026-08-30-3 - "they see tasks only, if admin, everything").
+ * (decision 078 - "they see tasks only, if admin, everything").
  *
  * Defined ONCE and used by every loader behind those pages, because the first attempt at this shipped the
  * route gate alone and left four loaders on `pr.owner_id = $2` - so a project admin reached the overview,
