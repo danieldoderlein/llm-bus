@@ -11,7 +11,7 @@ build our own software, opened up so you can use them too. The way of working ru
 which is why they live in this repository.
 
 This folder is the single public home of the Genesis Protocol. It moved here from the separate
-`genesis-protocol` repository, which now points to this folder and is archived.
+`genesis-protocol` repository, which now points to this folder.
 
 ## The protocols
 

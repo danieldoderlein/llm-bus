@@ -179,7 +179,7 @@ AGENT checks the rulings first and never re-asks. One question per task, in the 
 
 ## Phase B4: The v1.14 layer (all entrants; verification only from a v1.14 rig)
 
-Classify each APPLY (file: change) / ALREADY-LOCAL (where) / N/A / HELD (why), against v1.14 Phase 0 §1, §3 and §7, Phase 1, Phase 6 and the template's §01, §11, §13 and §15:
+Classify each APPLY (file: change) / ALREADY-LOCAL (where) / N/A / HELD (why), against v1.15 Phase 0 §1, §3 and §7, Phase 1, Phase 6 and the template's §01, §11, §13 and §15:
 
 1. **Readiness go/no-go (§01).** Add the paragraph above the planning threshold. A project with no §01 keeps its own gate and gets the readiness line beside it.
 2. **Comprehension check.** Add it to the step that moves a shaping project to building, at the cheapest tier; headless, a gap becomes a decision task. N/A for a project past shaping.
@@ -190,10 +190,10 @@ Classify each APPLY (file: change) / ALREADY-LOCAL (where) / N/A / HELD (why), a
 7. **Triage rule, one home.** If the project has a `## Triage contract` section, keep its place and have §15 cite it (B5 item 5 re-copies its text from the source, so an old text is replaced, not kept); if §15 restates ACT / ASK differently, report the difference (local wins, flagged). Add the Act / Ask / Hand off line to §15 where Q10 applies.
 8. **Chain rule.** Where §13 exists and §15 holds the unattended-chain paragraph, move it to §13 and leave a pointer; a rig with a §13 and no §15 gains the paragraph.
 9. **Nested helpers (§11).** If the project runs read-only helpers inside helpers: the depth variable in the settings `env` block, the findings path, the description prefix. Passing a lower tier to a helper is asked, never applied.
-10. **Helpers and checks.** Add the helper-results-to-a-file sentence to §11. Add the delegation paragraph to §11 as v1.14 states it (all-sessions rule; the `-p`-only safeguards: ceiling env, no turn end with background work, runner watchdog); the watchdog is reported to HUMAN as a rig requirement, never applied. Check the verify suite's commands run on both BSD and GNU userland of the machines in use, and that no timing test asserts a tight wall-clock bound.
+10. **Helpers and checks.** Add the helper-results-to-a-file sentence to §11. Add the delegation paragraph to §11 as v1.15 states it (all-sessions rule; the `-p`-only safeguards: ceiling env, no turn end with background work, runner watchdog); the watchdog is reported to HUMAN as a rig requirement, never applied. Check the verify suite's commands run on both BSD and GNU userland of the machines in use, and that no timing test asserts a tight wall-clock bound.
 11. **Owner-question load.** Phase 1 pre-fill and the tightening rule are read from the handout; report whether the ruling is present.
 12. **Spend per turn (§15), optional.** Add the line only where the rig has a source.
-13. **Commercial fold.** N/A unless the run folds a separate commercial repo; then follow v1.14 Phase 10.
+13. **Commercial fold.** N/A unless the run folds a separate commercial repo; then follow v1.15 Phase 10.
 
 ## Phase B5: The v1.15 layer (all entrants; verification only from a v1.15 rig)
 

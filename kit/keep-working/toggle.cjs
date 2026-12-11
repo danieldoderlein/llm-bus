@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // keep-working toggle:
-//   node tools/keep-working/toggle.cjs on [N] | off | status | preflight | version   [--repo <path>]
+//   node .llm-bus/kit/keep-working/toggle.cjs on [N] | off | status | preflight | version   [--repo <path>]
 //
 // WHICH REPO: the one this SESSION was launched from - the directory the Stop hook
 // reads - never the shell's cwd, which persists between Bash calls and moves with every `cd`. Until
@@ -78,9 +78,9 @@ function rm(p) {
 //
 // IT DOES NOT SET THE MODE, AND NO TOOL HERE EVER WILL. A project-level `defaultMode:
 // "bypassPermissions"` does not take effect, and
-// writing one at user scope is still refused: an agent granting itself bypass is the CLAUDE.md section 01
-// authority axis. The tool
-// reports; the human picks the mode. Recorded as a rejected alternative in so it does not
+// writing one at user scope is still refused: an agent granting itself bypass crosses the authority
+// axis of a project's rules. The tool
+// reports; the human picks the mode. Recorded as a rejected alternative so it does not
 // get re-proposed every six weeks.
 //
 // EXIT 0 EVEN ON FREEZE RISK, deliberately. A read-only reporter that exits nonzero collects `|| true`
@@ -99,7 +99,7 @@ function settingsSources() {
   ];
 }
 
-//'s sharper edge, re-found by adversarial review 2026-09-08: it is NOT only unparseable
+// The discard rule's sharper edge, re-found by adversarial review 2026-09-08: it is NOT only unparseable
 // JSON that gets discarded. A file that is perfectly valid JSON with an INVALID VALUE on a KNOWN key -
 // `defaultMode: "notARealMode"` - is discarded WHOLE, silently, rc=0, empty stderr: the deny rules
 // vanish, the hooks in that file never fire, and the session falls back to the inherited mode. A
@@ -145,7 +145,7 @@ function readSettings(file) {
       deny: Array.isArray(perms.deny) ? perms.deny : [],
     };
   } catch {
-    //: the harness discards a whole file it cannot parse, silently. A machine can therefore
+    // The harness discards a whole file it cannot parse, silently. A machine can therefore
     // lose its entire deny floor and look configured. That is worth a line of its own.
     return { state: 'unparseable' };
   }
@@ -154,8 +154,8 @@ function readSettings(file) {
 function preflight() {
   const freeze = [];
   let denyTotal = 0;
-  // Any source this tool could not fully read makes the verdict UNKNOWN rather than CLEAR. Decision
-  // 025: an unparseable file is discarded ENTIRELY and silently by the harness, which is precisely the
+  // Any source this tool could not fully read makes the verdict UNKNOWN rather than CLEAR. The harness
+  // rule: an unparseable file is discarded ENTIRELY and silently by the harness, which is precisely the
   // state where the deny floor is gone too - so a green all-clear there is the most dangerous line the
   // tool could print.
   let unreadable = 0;
@@ -246,7 +246,7 @@ const SOURCE_LABEL = {
 };
 
 function usage() {
-  console.error('usage: node tools/keep-working/toggle.cjs on [max-continuations] | off | status | preflight | version  [--repo <path>]');
+  console.error('usage: node .llm-bus/kit/keep-working/toggle.cjs on [max-continuations] | off | status | preflight | version  [--repo <path>]');
   process.exit(1);
 }
 

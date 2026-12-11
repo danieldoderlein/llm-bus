@@ -137,7 +137,7 @@ function rootCanary(envRoot, input) {
 
 // This hook's OWN block reason comes back into the transcript as a type:"user" record with STRING
 // content - the same shape as a message typed by the operator, with nothing in it to tell them apart
-//. Left unhandled, the hook mistakes its own voice for the
+// - found on a production machine on 2026-09-01. Left unhandled, the hook mistakes its own voice for the
 // operator's: "the last human message" moves to the injection, and every turn boundary computed from
 // it is wrong. Latent while guard 1 blocks at one continuation; load-bearing the moment it does not.
 // Matched on a prefix of REASON so a machine that CUSTOMIZEs the wording keeps the detection for free.
@@ -339,7 +339,7 @@ function readBusPayload(rec) {
  * redesign that a pending decision would have changed. Every one of those wake-ups is also a
  * full turn billed against a large context.
  *
- * Ruled by the operator on, option 1: exclude blocked from the count. Deliberately NOT
+ * Ruled by the operator, option 1: exclude blocked from the count. Deliberately NOT
  * option 2 - this tool is the shared
  * install, so the narrow change is the right one, and `my_open_tasks` is already the caller's
  * own plate.
@@ -351,8 +351,8 @@ function readBusPayload(rec) {
  * on it - usually a background sub-agent this session launched, whose completion notification wakes
  * the session anyway. Counting it woke one machine's lead 15-20 times in a row on 2026-10-10, each wake one of the
  * 25 continuations, with every agent-owned task in_progress under a running helper and everything
- * still todo assigned to a person. Only todo work is startable, which is the rule
- * uses for /api/wait. The exclusion is a short list rather than "todo only", so an unknown future
+ * still todo assigned to a person. Only todo work is startable, which is the rule the bus's /api/wait
+ * uses. The exclusion is a short list rather than "todo only", so an unknown future
  * status still counts, the same safer failure as an absent one.
  */
 /*
@@ -446,13 +446,13 @@ function debugLog(fields) {
  * calls after it (read_posts, task_create, task_edit, task_start, task_ship). Every healthy read had
  * none. One suppression in twelve, and it was the right one.
  *
- * WHY NOT THE FIX THAT WAS APPROVED on ("prefer a Stop-event attachment, fall back to the
+ * WHY NOT THE FIX THAT WAS APPROVED earlier ("prefer a Stop-event attachment, fall back to the
  * agent's own digest"): the same replay showed it changes NEITHER bad case. At the first Stop of a
  * turn the companion hook's attachment does not exist yet, so the preference has nothing to prefer
  * and falls straight back to the identical stale digest; attachments only appear on later stops
  * within an already-continued turn. It would have shipped as a no-op. This check subsumes it - a
  * stale attachment is suppressed on the same evidence as a stale digest - so no preference is
- * needed, and the coupling Paul wanted to avoid never arises.
+ * needed, and the coupling the reporter wanted to avoid never arises.
  */
 const MUTATING_BUS_TOOL =
   /task_(ship|resolve|create|cancel|assign|edit|start|block|answer|reopen|depend|undepend)|read_posts/;
@@ -637,7 +637,7 @@ function newSinceWake(records, wakeIdx, payload) {
  * THE WAKE STREAK CAP. Counts this hook's own wakes (origin-less records carrying the wake text, as in lastWakeIndex) since the
  * latest RESET, and says whether the next one would be the STREAK_CAP+1th. A reset is: a user record with an origin.kind or a
  * `<task-notification>` text, a queued_command attachment (the session was told something), or a board digest that differs from the
- * digest just before the previous wake.
+ * digest just before the previous wake (the board changed: a new, finished or restarted item, more or fewer posts or unassigned items).
  * Comparison is on the whole board, so a woken turn that started a task (todo to
  * in_progress) or shipped one (it leaves my_open_tasks) counts as change. An operator message cannot be here: lastHuman is the
  * latest one and the walk starts after it. Any doubt (an exception) fails open: no cap.

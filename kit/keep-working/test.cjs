@@ -19,8 +19,8 @@ let passed = 0;
 // regression toward cwd-resolution would otherwise arm whatever repo ran the tests - and the tool's own working
 // tree is the fleet's live install.
 // Every temp dir the suite (and the children it spawns) makes nests under one root, removed on exit, pass or
-// fail: os.tmpdir() reads TMPDIR at call time, so repointing it is the whole mechanism (: ~357 dirs a
-// run were left behind).
+// fail: os.tmpdir() reads TMPDIR at call time, so repointing it is the whole mechanism (about 357 dirs a
+// run were left behind before it).
 const SUITE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-suite-'));
 process.env.TMPDIR = SUITE_ROOT;
 process.on('exit', () => {
@@ -484,7 +484,7 @@ const injected = () => ({ type: 'user', message: { role: 'user', content: REASON
 // The hook's wake-up says the board is not empty; its closing line says "Stop when the board is
 // genuinely empty ... Do not invent work to stay awake." On a fully blocked plate both fired at
 // once, so an agent obeying the wake-up literally was pushed toward the one thing the same text
-// forbids. Ruled by the operator on, option 1.
+// forbids. Ruled by the operator, option 1.
 
 // 26. A plate of ONLY blocked tasks is not work: the session may idle.
 {
@@ -612,7 +612,7 @@ function runHookDebug(dir, stdinValue) {
     parsed = null;
   }
   // Matched on the DEBUG PREFIX, not on the string "keep-working": the reason text itself names
-  // `tools/keep-working/toggle.cjs`, so a looser check passes for the wrong reason and would keep
+  // `.llm-bus/kit/keep-working/toggle.cjs`, so a looser check passes for the wrong reason and would keep
   // passing if the debug line ever did leak into stdout.
   const DEBUG_PREFIX = '[keep-working ';
   assert(
@@ -802,7 +802,7 @@ function withProjectSettings(json) {
   );
 }
 
-// 45.'s scar: the harness discards an unparseable settings file ENTIRELY and silently, so
+// 45. The discard rule's scar: the harness discards an unparseable settings file ENTIRELY and silently, so
 //     a machine can lose its whole deny floor and still look configured. The reporter must say so, and
 //     must not crash while doing it.
 {
@@ -1380,7 +1380,7 @@ function rawSession(lines) {
   assert(
     '78 the wake text makes whats_new the LAST bus call, keeps its fingerprint, and names no repo-relative toggle',
     r.status === 0 && reason.startsWith(REASON_HEAD) && reason.includes('Make whats_new the LAST bus call of this turn') &&
-      !reason.includes('node tools/keep-working/toggle.cjs'),
+      !reason.includes('node .llm-bus/kit/keep-working/toggle.cjs'),
   );
   // The posture note rides the same block, and it named the same repo-relative path.
   const rp = runHook(dir, JSON.stringify({ stop_hook_active: false, transcript_path: t, permission_mode: 'acceptEdits' }));
@@ -1392,7 +1392,7 @@ function rawSession(lines) {
   }
   assert(
     '78b the POSTURE WARNING names no repo-relative toggle path either',
-    noted.includes('POSTURE WARNING') && !noted.includes('node tools/keep-working/toggle.cjs'),
+    noted.includes('POSTURE WARNING') && !noted.includes('node .llm-bus/kit/keep-working/toggle.cjs'),
   );
 }
 
@@ -1628,7 +1628,7 @@ const compactSummary = () => ({
   assert('87d a claim issued in parallel with the previous whats_new voids the baseline', r.status === 0 && r.stdout.includes('block'));
 }
 
-// 87e. task_ship can only raise open_unassigned,
+// 87e. task_ship can only raise open_unassigned, by unblocking a dependent,
 //      so it keeps the baseline: a standing backlog is not woken on every turn that ships a task.
 {
   const dir = tempProject(true);
@@ -2028,7 +2028,7 @@ function runStatus(ctx, input, args) {
   assert('105c the next items begin with an unread post', reason.includes('next actionable item: an unread post'));
 }
 
-// 106. Since open_unassigned counts
+// 106. Since llm-bus 2.0.68 open_unassigned counts
 //      only startable tasks, so task_depend and task_block can lower it. The failure llm-bus reported:
 //      the reading is 30, this agent depends an unassigned task (29), someone files a new one (30);
 //      "30 then 30" must not read as no new work. A lowering call voids the baseline, so the session

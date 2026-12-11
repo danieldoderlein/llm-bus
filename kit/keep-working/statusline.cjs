@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // keep-working status-line helper: records this session's context use for the Stop hook's wind-down.
 //
-//   node tools/keep-working/statusline.cjs                     prints "ctx 63%"
-//   node tools/keep-working/statusline.cjs -- <command> [args]  runs <command> on the same input and prints
+//   node .llm-bus/kit/keep-working/statusline.cjs                     prints "ctx 63%"
+//   node .llm-bus/kit/keep-working/statusline.cjs -- <command> [args]  runs <command> on the same input and prints
 //                                                           ITS output instead, so an existing status
 //                                                           line keeps working unchanged. No shell: a
 //                                                           pipeline or `~` needs `-- sh -c '...'`

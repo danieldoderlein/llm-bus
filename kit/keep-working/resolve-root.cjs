@@ -13,7 +13,7 @@
 // CLAUDE_PROJECT_DIR in every probe (root launch, subdirectory launch, after a cd). The FIRST one
 // only: later records track the shell's cd, and that is the drift itself.
 //
-// Why not the git root, the option first recommended on: from a cwd drifted into ANOTHER
+// Why not the git root, the option first recommended to the operator: from a cwd drifted into ANOTHER
 // repo it names that repo - on the reported case it would have disarmed the tool's own repo and left the reporting repo armed -
 // and a session launched from a subdirectory has a hook root that is not its git root at all. The git
 // root is used only where there is no session to ask: a human at a terminal.
@@ -41,7 +41,7 @@ function configDir(env) {
 // 'none' when the record carries no cwd; 'bad' when it carries one that cannot be trusted (unparseable,
 // relative, not a string); otherwise the absolute cwd. A 'bad' record STOPS the search. Skipping it would
 // hand back the NEXT cwd, which may already have drifted - the exact fallback this module exists to remove
-//.
+// A malformed or relative first record must not resolve a drifted repo.
 function cwdOf(line) {
   if (!line || line.indexOf('"cwd"') === -1) return 'none';
   let r;

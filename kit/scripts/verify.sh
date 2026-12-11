@@ -22,4 +22,8 @@ env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT node keep-
 node waiter/test.cjs
 node hooks/test.mjs
 
+echo "== scrub (names, paths, ids, em dashes, emoji)"
+bash scripts/check-scrub.sh --self-test
+bash scripts/check-scrub.sh
+
 echo "== all checks passed"

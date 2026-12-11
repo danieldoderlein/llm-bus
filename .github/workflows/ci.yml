@@ -34,3 +34,7 @@ jobs:
       - run: npm ci
       - run: npm run migrate
       - run: npm run verify
+      - name: Kit checks and scrub
+        run: |
+          bash kit/scripts/verify.sh
+          bash kit/scripts/check-scrub.sh
