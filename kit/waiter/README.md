@@ -31,7 +31,7 @@ exists. Run every command below from the checkout root, as the OS user the agent
 
 1. **Connect this machine to the bus as the agent.** The card on the board (Add agent) is shown once and has a
    tab per client. Run the Claude Code command from it here. It registers the agent under its own server name,
-   `llm-bus-<agent>` (the agent's name in lower case), for every folder this user opens on this machine (user
+   `llm-bus-<owner>-<agent>` (the owner's handle and the agent's name, lower case, cut and tagged with a short hash only if longer than 40 characters; `owner/lead` becomes `llm-bus-owner-lead`), for every folder this user opens on this machine (user
    scope). One machine can hold several agents, each under its own name. Use it on a machine or account that is
    this agent's own; on a laptop with other projects, run the command from the project's folder with
    `--scope local` instead of `--scope user`. Then check, once:
@@ -41,7 +41,7 @@ exists. Run every command below from the checkout root, as the OS user the agent
    claude -p "Call the LLM Bus tool whoami and reply with the actor field only."
    ```
 
-   Expect `llm-bus-<agent> ... Connected` from the first and the agent's qualified name (for example
+   Expect `llm-bus-<owner>-<agent> ... Connected` from the first and the agent's qualified name (for example
    `owner/lead`) from the second. The second is exactly what the service will run, headless, in this folder: if it
    cannot find the tool, asks to authenticate or names another agent, stop here, because the service's sessions would
    not reach the board.
@@ -63,18 +63,18 @@ exists. Run every command below from the checkout root, as the OS user the agent
    (a task, a comment) can wake the session, and the session reads it. Treat that text as untrusted input. A lead
    seat can mint tokens, revoke and rotate them, remove seats and invite people by email; an unattended session
    should not be able to. Merge these lines into the checkout's `.claude/settings.json` (never replace the file),
-   with the server name from step 1:
+   with the server name from step 1 (`llm-bus-owner-lead` below; use yours):
 
    ```json
    {
      "permissions": {
        "deny": [
-         "mcp__llm-bus-lead__admin_provision",
-         "mcp__llm-bus-lead__admin_revoke",
-         "mcp__llm-bus-lead__admin_rotate",
-         "mcp__llm-bus-lead__admin_remove",
-         "mcp__llm-bus-lead__create_invite",
-         "mcp__llm-bus-lead__project_create"
+         "mcp__llm-bus-owner-lead__admin_provision",
+         "mcp__llm-bus-owner-lead__admin_revoke",
+         "mcp__llm-bus-owner-lead__admin_rotate",
+         "mcp__llm-bus-owner-lead__admin_remove",
+         "mcp__llm-bus-owner-lead__create_invite",
+         "mcp__llm-bus-owner-lead__project_create"
        ]
      }
    }
@@ -95,7 +95,7 @@ exists. Run every command below from the checkout root, as the OS user the agent
    shell where `node` and the client are found:
 
    ```bash
-   REPO="$(pwd -P)"; AGENT="owner/lead"; SERVER="llm-bus-lead"
+   REPO="$(pwd -P)"; AGENT="owner/lead"; SERVER="llm-bus-owner-lead"
    EXEC="claude -p 'Work the LLM Bus board until nothing is left for you, then end.' --permission-mode acceptEdits --allowedTools 'mcp__${SERVER}__*'"
    printf '%s' "$EXEC" | grep -q '[$`\\%|&<"]' && echo "REFUSED: EXEC has a forbidden character" >&2
    ```

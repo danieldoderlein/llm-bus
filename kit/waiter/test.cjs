@@ -192,6 +192,43 @@ function run(port, args, env) {
     m3.server.close();
     assert("8 a dead pid's claim is deleted and the exec runs", r.code === 0 && fs.readdirSync(lock).length === 0 && fs.readFileSync(state, "utf8").trim() === "9");
   }
+  // 8a2. Between two waiters the EARLIER claim wins, whatever the pids (review round 2). A waiter that already holds
+  // the lock (it may be executing) is never overridden by one that starts later, even when the later one has the lower
+  // pid; a lower pid decides only a simultaneous start. The holder here is a live process with a HIGHER pid than the
+  // waiter under test, so the old "lower pid wins" rule ignored it and ran alongside it.
+  {
+    const state = path.join(tmp, "c8a2");
+    const lock = path.join(tmp, "l8a2", "session.lock");
+    const marks = path.join(tmp, "marks8a2");
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(state, "1\n");
+    // A young torn claim keeps the waiter deferring (first seconds) while the holder is set up.
+    fs.writeFileSync(path.join(lock, "pending.json"), "");
+    const m = await mock([{ status: 200, body: { cursor: 8, actor: "me/bot", changed: [{ task_id: 2, actor: "pat" }] } }], true);
+    const child = spawn(process.execPath, [WAITER, "--url", "http://127.0.0.1:" + m.port, "--state", state, "--timeout", "1", "--batch", "--lock", lock, "--exec", `cat >> ${JSON.stringify(marks)}`], { env: { ...process.env, LLM_BUS_TOKEN: "t" }, stdio: ["ignore", "ignore", "ignore"] });
+    const spare = [];
+    let holder = null;
+    for (let i = 0; i < 400 && !holder; i++) {
+      const p = spawn("sleep", ["60"]);
+      if (p.pid > child.pid) holder = p;
+      else spare.push(p);
+    }
+    spare.forEach((p) => p.kill("SIGKILL"));
+    assert("8a2 setup: a live process with a higher pid than the waiter", holder !== null);
+    // The holder started a minute ago and is a waiter: it holds the lock.
+    fs.writeFileSync(path.join(lock, `waiter-${holder.pid}.json`), JSON.stringify({ pid: holder.pid, by: "waiter", at: new Date(Date.now() - 60000).toISOString(), t: Date.now() - 60000 }) + "\n");
+    fs.rmSync(path.join(lock, "pending.json"));
+    await new Promise((r) => setTimeout(r, 2800));
+    assert("8a2 an earlier waiter holds the lock: this later waiter does not run, though its pid is lower", !fs.existsSync(marks) && fs.readFileSync(state, "utf8").trim() === "1");
+    // A holder that started LATER than this waiter does not block it.
+    fs.writeFileSync(path.join(lock, `waiter-${holder.pid}.json`), JSON.stringify({ pid: holder.pid, by: "waiter", at: new Date(Date.now() + 600000).toISOString(), t: Date.now() + 600000 }) + "\n");
+    for (let i = 0; i < 300 && !fs.existsSync(marks); i++) await new Promise((r) => setTimeout(r, 20));
+    assert("8a2 a waiter that started later never blocks this one: it runs", fs.existsSync(marks));
+    child.kill("SIGTERM");
+    await new Promise((r) => child.on("exit", r));
+    holder.kill("SIGKILL");
+    m.server.close();
+  }
   // 8b. --token-file is data: a command in it is never run or echoed (exit 2), the shape is checked, the environment wins.
   {
     const tf = path.join(tmp, "waiter.env");

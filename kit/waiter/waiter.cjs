@@ -40,7 +40,7 @@
 //   --lock <dir>    a directory of CLAIMS. Before an exec the waiter writes its own claim there
 //                   (waiter-<pid>.json) and then looks at every other claim: an interactive session writes one per
 //                   session (kit/waiter/session-lock.cjs), another waiter writes one. If any other claim names a live
-//                   pid (a lower pid wins between two waiters), DEFER: its claim is withdrawn, no exec, no lines
+//                   pid (between two waiters the earlier claim wins, a lower pid only on equal start times), DEFER: its claim is withdrawn, no exec, no lines
 //                   printed, the cursor is NOT saved, sleep min(--timeout, 60)s, poll again - what piled up merges
 //                   into the next batch. A claim whose pid is dead is deleted. Every claim has its own file, so
 //                   nobody can release another's. The exec gets LLM_BUS_LOCK_HELD=<abs dir>. A plain FILE at the
@@ -162,8 +162,11 @@ function pidAlive(pid) {
 }
 
 /** Another LIVE claim in the lock directory, or null. Dead claims are deleted; a half-written one younger than 5s
- *  counts as held (its writer is between open and write). Between two waiters the lower pid wins. */
-function otherClaim(dir, mine) {
+ *  counts as held (its writer is between open and write). Between two waiters the EARLIER claim wins: a waiter that
+ *  holds the lock (and may be executing) always outranks one that starts later, whatever the pids; the lower pid
+ *  decides only when both claims carry the same start time (a simultaneous start). A waiter claim with no readable
+ *  start time counts as held. */
+function otherClaim(dir, mine, mineAt) {
   let names = [];
   try {
     names = fs.readdirSync(dir);
@@ -184,7 +187,10 @@ function otherClaim(dir, mine) {
     if (Number.isInteger(pid) && pid > 0) {
       if (pid === process.pid) continue;
       if (pidAlive(pid)) {
-        if (held.by === "waiter" && pid > process.pid) continue;
+        if (held.by === "waiter") {
+          const heldAt = Number.isFinite(held.t) ? held.t : Date.parse(held.at);
+          if (Number.isFinite(heldAt) && (heldAt > mineAt || (heldAt === mineAt && pid > process.pid))) continue;
+        }
         return held;
       }
     } else {
@@ -227,8 +233,9 @@ function takeLock(dir) {
   }
   fs.mkdirSync(dir, { recursive: true });
   const mine = path.join(dir, `waiter-${process.pid}.json`);
-  fs.writeFileSync(mine, JSON.stringify({ pid: process.pid, by: "waiter", at: new Date().toISOString() }) + "\n");
-  const other = otherClaim(dir, mine);
+  const startedAt = Date.now();
+  fs.writeFileSync(mine, JSON.stringify({ pid: process.pid, by: "waiter", at: new Date(startedAt).toISOString(), t: startedAt }) + "\n");
+  const other = otherClaim(dir, mine, startedAt);
   if (other) {
     dropLock(dir);
     return other;
