@@ -120,11 +120,12 @@ function stopCommands(j) {
   return out;
 }
 
-// Does a Stop hook command read keep-working.on? The kit's own hook does. Any other command is judged by the script
-// it runs: its source must mention the marker name. A command whose script cannot be found or read is "unknown",
-// and unknown is reported like "no" - the toggle can only arm a hook that reads the marker.
+// Does a Stop hook command read keep-working.on? Judged by the script it runs: a token that names a script, whose file
+// exists and whose source mentions the marker name. The kit's own hook is the path ending (/)keep-working/stop-hook.cjs;
+// a path that only ends the same letters (not-keep-working/stop-hook.cjs) is not the kit's, and a kit path that does not
+// exist reads nothing. A command whose script cannot be found or read is "unknown", and unknown is reported like "no" -
+// the toggle can only arm a hook that reads the marker.
 function readsMarker(command) {
-  if (command.includes('keep-working/stop-hook.cjs')) return true;
   const home = process.env.HOME || '';
   for (const raw of command.split(/\s+/)) {
     const tok = raw.replace(/^["']+|["']+$/g, '');
@@ -271,8 +272,17 @@ function preflight() {
   console.log('');
   if (kitStopHooks === 0) {
     console.log(
-      '  STOP HOOK: no wired Stop hook reads keep-working.on, so "keep-working mode on" will not keep a session working.\n' +
-        '  Run the kit installer with --keep-working (it wires the project hook), or wire the kit\'s stop-hook.cjs.'
+      unreadable
+        ? '  STOP HOOK: not confirmed - ' + unreadable + ' settings source(s) could not be read, so a hook that reads keep-working.on may be wired there.\n' +
+            '  None was found in the sources that were read. Fix the unreadable source (or run this from the repository root), then run preflight again.'
+        : '  STOP HOOK: no wired Stop hook reads keep-working.on, so "keep-working mode on" will not keep a session working.\n' +
+            '  Run the kit installer with --keep-working (it wires the project hook), or wire the kit\'s stop-hook.cjs.'
+    );
+    console.log('');
+  } else if (kitStopHooks > 1) {
+    console.log(
+      '  STOP HOOK: ' + kitStopHooks + ' wired Stop hooks read keep-working.on. Each wakes the session when a turn ends, so it is woken twice per turn.\n' +
+        '  Keep one: remove the project hook (re-run the kit installer, which leaves it out when the user-level one is the kit\'s) or the other one.'
     );
     console.log('');
   }

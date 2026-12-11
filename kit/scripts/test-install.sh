@@ -12,6 +12,9 @@ cleanup() { [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null || true; rm -rf "
 trap cleanup EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
+# A kit-shaped Stop hook script the user-level fixtures can point at: the installer counts a hook as the kit's only if the file exists and reads keep-working.on.
+mkdir -p "$HOME/kit/keep-working"
+cp "$KIT/keep-working/stop-hook.cjs" "$HOME/kit/keep-working/stop-hook.cjs"
 FAILS=0
 ok() { printf 'PASS %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1" >&2; FAILS=$((FAILS + 1)); }
@@ -47,13 +50,13 @@ check "a: the marker is git-ignored" grep -qxF ".claude/keep-working.on" "$R/.gi
 # (b) a user-level stop-hook.cjs: SKIPPED, and no project Stop entry.
 mkdir -p "$HOME/.claude"
 cat >"$HOME/.claude/settings.json" <<'JSON'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/keep-working/stop-hook.cjs || true"}]}]}}
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/kit/keep-working/stop-hook.cjs || true"}]}]}}
 JSON
 R="$(newrepo b)"
 "$INSTALL" --target "$R" --keep-working >"$TMP/b.out" 2>&1
 check "b: a wired user-level hook gives the SKIPPED line" grep -q "SKIPPED the Stop hook: ~/.claude/settings.json already wires this kit.s keep-working/stop-hook.cjs" "$TMP/b.out"
 if [ -f "$R/.claude/settings.json" ]; then check "b: no project Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "0"; else ok "b: no project settings file"; fi
-check "b: the real settings file was not edited" grep -q "/somewhere/keep-working/stop-hook.cjs" "$HOME/.claude/settings.json"
+check "b: the real settings file was not edited" grep -qF '$HOME/kit/keep-working/stop-hook.cjs' "$HOME/.claude/settings.json"
 # Control: without the user-level wiring the project gets exactly one Stop entry.
 rm "$HOME/.claude/settings.json"
 R="$(newrepo b2)"
@@ -95,14 +98,14 @@ R="$(newrepo b4)"
 check "b4: with no user-level hook the project has one Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "1"
 node -e 'const f=process.argv[1];const c=JSON.parse(require("fs").readFileSync(f));c.hooks.Stop.push({hooks:[{type:"command",command:"node /other/tool/notify.js"}]});require("fs").writeFileSync(f,JSON.stringify(c,null,2))' "$R/.claude/settings.json"
 cat >"$HOME/.claude/settings.json" <<'JSON'
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/keep-working/stop-hook.cjs || true"}]}]}}
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/kit/keep-working/stop-hook.cjs || true"}]}]}}
 JSON
 "$INSTALL" --target "$R" --keep-working --dry-run >"$TMP/b4d.out" 2>&1
 check "b4: a dry run says it would remove the earlier hook and changes nothing" bash -c 'grep -q "would: removed the Stop hook this kit wired" "$1" && [ "$(grep -c "keep-working/stop-hook.cjs" "$2")" = 1 ]' _ "$TMP/b4d.out" "$R/.claude/settings.json"
 "$INSTALL" --target "$R" --keep-working >"$TMP/b4.out" 2>&1
 check "b4: the SKIPPED line is printed and the earlier kit hook is removed" grep -q "removed the Stop hook this kit wired" "$TMP/b4.out"
 check "b4: the kit's Stop hook is gone and the other tool's stays" bash -c '! grep -q "keep-working/stop-hook.cjs" "$1" && grep -q "/other/tool/notify.js" "$1"' _ "$R/.claude/settings.json"
-check "b4: the user-level file was not edited" grep -q "/somewhere/keep-working/stop-hook.cjs" "$HOME/.claude/settings.json"
+check "b4: the user-level file was not edited" grep -qF '$HOME/kit/keep-working/stop-hook.cjs' "$HOME/.claude/settings.json"
 # --no-stop-hook removes it too.
 rm "$HOME/.claude/settings.json"
 R="$(newrepo b5)"
@@ -110,6 +113,66 @@ R="$(newrepo b5)"
 "$INSTALL" --target "$R" --keep-working --no-stop-hook >"$TMP/b5.out" 2>&1
 check "b5: --no-stop-hook also removes an earlier kit Stop hook" bash -c '! grep -q "keep-working/stop-hook.cjs" "$1"' _ "$R/.claude/settings.json"
 check "b5: and a re-run says nothing to change" bash -c '"$1" --target "$2" --keep-working --no-stop-hook 2>&1 | grep -q "nothing to change"' _ "$INSTALL" "$R"
+
+# (b7) Review round 6, finding 2: the kit's hook is a path that ENDS (/)keep-working/stop-hook.cjs AND exists AND reads keep-working.on.
+mkdir -p "$HOME/not-keep-working"
+cp "$KIT/keep-working/stop-hook.cjs" "$HOME/not-keep-working/stop-hook.cjs"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/not-keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+R="$(newrepo b7)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b7.out" 2>&1
+check "b7: a path that only ends the same letters is not the kit's: project hook installed" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+check "b7: ...no SKIPPED line, and a WARNING names that hook" bash -c '! grep -q "SKIPPED the Stop hook" "$1" && grep -q "WARNING: ~/.claude/settings.json wires another stop-hook.cjs.*not-keep-working/stop-hook.cjs" "$1"' _ "$TMP/b7.out"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/gone/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+R="$(newrepo b7b)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b7b.out" 2>&1
+check "b7b: a kit-looking path that does not exist is not the kit's: project hook installed, WARNING" bash -c '! grep -q "SKIPPED the Stop hook" "$1" && grep -q "WARNING: ~/.claude/settings.json wires another" "$1" && [ "$(grep -c "keep-working/stop-hook.cjs" "$2")" = 1 ]' _ "$TMP/b7b.out" "$R/.claude/settings.json"
+mkdir -p "$HOME/empty/keep-working"
+echo "// a different hook" >"$HOME/empty/keep-working/stop-hook.cjs"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/empty/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+R="$(newrepo b7c)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b7c.out" 2>&1
+check "b7c: a keep-working/stop-hook.cjs that never reads keep-working.on is not the kit's" bash -c '! grep -q "SKIPPED the Stop hook" "$1" && grep -q "WARNING" "$1"' _ "$TMP/b7c.out"
+
+# (b8) Finding 3: two user-level Stop hooks, the kit's and another tool's: SKIPPED and the WARNING both print.
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/kit/keep-working/stop-hook.cjs || true"},{"type":"command","command":"node /somewhere/other/auto/stop-hook.cjs"}]}]}}
+JSON
+R="$(newrepo b8)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b8.out" 2>&1
+check "b8: SKIPPED is printed" grep -q "SKIPPED the Stop hook" "$TMP/b8.out"
+check "b8: and the WARNING names the other hook too" grep -q "WARNING: ~/.claude/settings.json wires another stop-hook.cjs.*/somewhere/other/auto/stop-hook.cjs" "$TMP/b8.out"
+rm "$HOME/.claude/settings.json"
+
+# (b9) Finding 4: the same settings sources as the preflight: CLAUDE_CONFIG_DIR, the project's settings.local.json.
+mkdir -p "$TMP/cfgdir"
+cat >"$TMP/cfgdir/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/kit/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+R="$(newrepo b9)"
+CLAUDE_CONFIG_DIR="$TMP/cfgdir" "$INSTALL" --target "$R" --keep-working >"$TMP/b9.out" 2>&1
+check "b9: a kit hook in CLAUDE_CONFIG_DIR/settings.json is found: SKIPPED, no project entry" bash -c 'grep -q "SKIPPED the Stop hook: .*cfgdir/settings.json" "$1"' _ "$TMP/b9.out"
+if [ -f "$R/.claude/settings.json" ]; then check "b9: no project Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "0"; else ok "b9: no project settings file"; fi
+R="$(newrepo b9b)"
+mkdir -p "$R/.claude"
+cat >"$R/.claude/settings.local.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node $HOME/kit/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+"$INSTALL" --target "$R" --keep-working >"$TMP/b9b.out" 2>&1
+check "b9b: a kit hook in the project's settings.local.json is found: SKIPPED, one wiring" bash -c 'grep -q "SKIPPED the Stop hook: .claude/settings.local.json" "$1" && { [ ! -f "$2/.claude/settings.json" ] || ! grep -q "keep-working/stop-hook.cjs" "$2/.claude/settings.json"; }' _ "$TMP/b9b.out" "$R"
+R="$(newrepo b9c)"
+mkdir -p "$R/.claude"
+cat >"$R/.claude/settings.local.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/other/auto/stop-hook.cjs"}]}]}}
+JSON
+"$INSTALL" --target "$R" --keep-working >"$TMP/b9c.out" 2>&1
+check "b9c: another tool's hook in settings.local.json gets the WARNING" grep -q "WARNING: .claude/settings.local.json wires another stop-hook.cjs.*/somewhere/other/auto/stop-hook.cjs" "$TMP/b9c.out"
+check "b9d (control): a re-run does not call the project's own installed hook another tool's" bash -c '"$1" --target "$2" --keep-working 2>&1 | { ! grep -q "settings.json wires another"; }' _ "$INSTALL" "$R"
 
 # (c) --admin-local: standard block in CLAUDE.md, lead block in CLAUDE.local.md, which is git-ignored.
 R="$(newrepo c)"

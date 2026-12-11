@@ -46,11 +46,13 @@ To wire it once per machine instead, so it reaches every repo, point a user-leve
 
 The `|| true` keeps a machine without `node` fail-open. Use one of the two wirings, not both: two Stop
 hooks would each wake the session. `install.sh` helps: it skips the project Stop hook by itself when
-`~/.claude/settings.json` already wires this kit's own `keep-working/stop-hook.cjs` (it prints a SKIPPED line
-and still installs the files, the block and the `.gitignore` entry), and `--no-stop-hook` skips it on request.
-Any other `stop-hook.cjs` there (another tool's, which does not read `keep-working.on`) does not skip it: the
-project hook is installed and a WARNING names the other one, because two Stop hooks may both act. `preflight`
-also names every wired Stop hook that does not read `keep-working.on`. Restart sessions after
+`~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) or the project's `.claude/settings.local.json`
+already wires this kit's own `keep-working/stop-hook.cjs` (it prints a SKIPPED line and still installs the files,
+the block and the `.gitignore` entry), and `--no-stop-hook` skips it on request. A hook counts as the kit's only
+if its path ends in `keep-working/stop-hook.cjs` as a whole path part, the file exists and it reads `keep-working.on`.
+Any other `stop-hook.cjs` (another tool's) never skips it: the project hook is installed and a WARNING names the
+other one, skipped or not, because two Stop hooks may both act. `preflight` reads the same files, names every wired
+Stop hook that does not read `keep-working.on`, and flags more than one that does. Restart sessions after
 changing hooks; they load at session start.
 
 ## Each run
