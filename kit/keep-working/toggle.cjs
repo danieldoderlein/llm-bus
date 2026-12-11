@@ -108,6 +108,40 @@ function settingsSources() {
 // the whole source unreadable rather than healthy.
 const KNOWN_MODES = ['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'];
 
+// The `command` Stop hooks a settings object wires, in order.
+function stopCommands(j) {
+  const out = [];
+  const stop = j && j.hooks && j.hooks.Stop;
+  if (!Array.isArray(stop)) return out;
+  for (const group of stop) {
+    const list = group && Array.isArray(group.hooks) ? group.hooks : [];
+    for (const h of list) if (h && typeof h.command === 'string') out.push(h.command);
+  }
+  return out;
+}
+
+// Does a Stop hook command read keep-working.on? The kit's own hook does. Any other command is judged by the script
+// it runs: its source must mention the marker name. A command whose script cannot be found or read is "unknown",
+// and unknown is reported like "no" - the toggle can only arm a hook that reads the marker.
+function readsMarker(command) {
+  if (command.includes('keep-working/stop-hook.cjs')) return true;
+  const home = process.env.HOME || '';
+  for (const raw of command.split(/\s+/)) {
+    const tok = raw.replace(/^["']+|["']+$/g, '');
+    if (!/\.(cjs|mjs|js|sh|py|ts)$/.test(tok)) continue;
+    const p = tok
+      .replace(/^~(?=\/)/, home)
+      .replace(/\$\{?HOME\}?/g, home)
+      .replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, root || '');
+    try {
+      if (fs.readFileSync(p, 'utf8').includes('keep-working.on')) return true;
+    } catch {
+      /* unreadable: counts as not reading it */
+    }
+  }
+  return false;
+}
+
 function readSettings(file) {
   if (file === null) return { state: 'unresolved' };
   let raw;
@@ -134,6 +168,7 @@ function readSettings(file) {
     }
     return {
       projectlessWhatsNew: projectlessWhatsNew,
+      stopCommands: stopCommands(j),
       state: 'ok',
       mode: perms.defaultMode,
       // A present-but-not-an-array `ask` is UNKNOWN, never zero. Coercing it to [] would report
@@ -159,6 +194,7 @@ function preflight() {
   // state where the deny floor is gone too - so a green all-clear there is the most dangerous line the
   // tool could print.
   let unreadable = 0;
+  let kitStopHooks = 0;
   console.log('--- keep-working preflight (read-only) ---');
   for (const [label, file] of settingsSources()) {
     let r;
@@ -197,6 +233,17 @@ function preflight() {
       console.log('  ' + label + ': `permissions.ask` is present but is not an array - cannot be read (' + file + ')');
     }
     denyTotal += r.deny.length;
+    for (const cmd of r.stopCommands) {
+      if (readsMarker(cmd)) {
+        kitStopHooks++;
+      } else {
+        // Added in review round 5: a Stop hook that never reads keep-working.on can wake the session
+        // on its own, or sit where the kit's hook should be, so "keep-working mode on" arms nothing that listens.
+        console.log(
+          '  ' + label + ': a Stop hook that does not read keep-working.on: ' + cmd + '  (' + file + ')'
+        );
+      }
+    }
     if (r.projectlessWhatsNew > 0) {
       console.log(
         '  ' + label + ': the mcp_tool whats_new Stop hook has no input.project - on a key that reaches several projects ' +
@@ -222,6 +269,13 @@ function preflight() {
     );
   }
   console.log('');
+  if (kitStopHooks === 0) {
+    console.log(
+      '  STOP HOOK: no wired Stop hook reads keep-working.on, so "keep-working mode on" will not keep a session working.\n' +
+        '  Run the kit installer with --keep-working (it wires the project hook), or wire the kit\'s stop-hook.cjs.'
+    );
+    console.log('');
+  }
   console.log('  deny floor: ' + denyTotal + ' rule(s). Deny is the ONLY class that binds in every mode.');
   console.log('');
   console.log(

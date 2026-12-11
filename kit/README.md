@@ -33,7 +33,7 @@ Everything here is optional and independent: take the instructions, or the hooks
    the lead block in a git-ignored `CLAUDE.local.md`, Claude Code only), `--claude-hooks` for the Claude Code
    PostToolUse hook, `--waiter` to copy the wake-up client and its service templates, `--keep-working` for
    keep-working mode (`--no-stop-hook` leaves out the Stop hook; it is skipped by itself when your user-level
-   settings already wire one). Run `install.sh --help` for the full list. It is idempotent: re-run it to
+   settings already wire this kit's own). Run `install.sh --help` for the full list. It is idempotent: re-run it to
    update.
 3. **Optional: a bus token for the waiter and the git hook.** The wake-up client and the git hook run outside
    your agent's MCP connection, so they need a bus token. See "Getting a token" below. Without one they do

@@ -51,7 +51,7 @@ cat >"$HOME/.claude/settings.json" <<'JSON'
 JSON
 R="$(newrepo b)"
 "$INSTALL" --target "$R" --keep-working >"$TMP/b.out" 2>&1
-check "b: a wired user-level hook gives the SKIPPED line" grep -q "SKIPPED the Stop hook: ~/.claude/settings.json already wires stop-hook.cjs" "$TMP/b.out"
+check "b: a wired user-level hook gives the SKIPPED line" grep -q "SKIPPED the Stop hook: ~/.claude/settings.json already wires this kit.s keep-working/stop-hook.cjs" "$TMP/b.out"
 if [ -f "$R/.claude/settings.json" ]; then check "b: no project Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "0"; else ok "b: no project settings file"; fi
 check "b: the real settings file was not edited" grep -q "/somewhere/keep-working/stop-hook.cjs" "$HOME/.claude/settings.json"
 # Control: without the user-level wiring the project gets exactly one Stop entry.
@@ -66,6 +66,27 @@ JSON
 R="$(newrepo b3)"
 "$INSTALL" --target "$R" --keep-working >"$TMP/b3.out" 2>&1
 check "b3: an unrelated user-level Stop hook does not skip ours" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+rm "$HOME/.claude/settings.json"
+
+# (b6) A user-level stop-hook.cjs that is NOT the kit's (another tool's hook reads its own marker file, never keep-working.on):
+# the project hook is installed as usual and a WARNING names the other one. Review round 5: this case used to be SKIPPED.
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/other/auto/stop-hook.cjs"}]}]}}
+JSON
+R="$(newrepo b6)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b6.out" 2>&1
+check "b6: another tool's stop-hook.cjs does not skip the project hook" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+check "b6: the project hook is the kit's" grep -q "keep-working/stop-hook.cjs" "$R/.claude/settings.json"
+check "b6: no SKIPPED line" bash -c '! grep -q "SKIPPED the Stop hook" "$1"' _ "$TMP/b6.out"
+check "b6: a WARNING names the other hook" grep -q "WARNING: ~/.claude/settings.json wires another stop-hook.cjs.*/somewhere/other/auto/stop-hook.cjs" "$TMP/b6.out"
+check "b6: the user-level file was not edited" grep -q "/somewhere/other/auto/stop-hook.cjs" "$HOME/.claude/settings.json"
+# The kit's own path with a quoted command and a trailing || true is still the kit's.
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node \"$HOME/kit/keep-working/stop-hook.cjs\" || true"}]}]}}
+JSON
+R="$(newrepo b6b)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b6b.out" 2>&1
+check "b6b: the kit's own quoted user-level hook still skips" bash -c 'grep -q "SKIPPED the Stop hook" "$1" && ! grep -q "WARNING" "$1"' _ "$TMP/b6b.out"
 rm "$HOME/.claude/settings.json"
 
 # (b4) An earlier run wired the project Stop hook; a user-level one is wired now: the project's is removed, other hooks stay.

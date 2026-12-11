@@ -27,8 +27,10 @@
 #   --keep-working   install keep-working mode: files, Stop hook in .claude/settings.json, the
 #                    instruction block, and a .gitignore entry for its marker file
 #   --no-stop-hook   with --keep-working: install everything except the project Stop hook. The installer also
-#                    skips it by itself when ~/.claude/settings.json already wires stop-hook.cjs (one wiring,
-#                    never both: two Stop hooks wake a session twice). Either way it REMOVES a project Stop
+#                    skips it by itself when ~/.claude/settings.json already wires this kit's own
+#                    keep-working/stop-hook.cjs (one wiring, never both: two Stop hooks wake a session twice).
+#                    Any other stop-hook.cjs there does not skip it: the project hook is installed and a
+#                    WARNING names the other one. Either way it REMOVES a project Stop
 #                    hook of this kit that an earlier run wired
 #   --target DIR     the repo to set up (default: the repo containing the current directory)
 #   --dry-run        print every change that would be made, and make none
@@ -393,8 +395,13 @@ const fs = require("fs");
 try {
   const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
   const groups = (cfg && cfg.hooks && Array.isArray(cfg.hooks.Stop)) ? cfg.hooks.Stop : [];
-  const has = groups.some((g) => g && Array.isArray(g.hooks) && g.hooks.some((h) => h && typeof h.command === "string" && h.command.includes("stop-hook.cjs")));
-  console.log(has ? "yes" : "no");
+  const cmds = groups.flatMap((g) => (g && Array.isArray(g.hooks) ? g.hooks : []).map((h) => h && h.command).filter((c) => typeof c === "string" && c.includes("stop-hook.cjs")));
+  // The kit's own hook: a path that ends keep-working/stop-hook.cjs. Any other stop-hook.cjs is another tool's.
+  const isKit = (c) => c.split(/\s+/).some((t) => t.replace(/^["']+|["']+$/g, "").endsWith("keep-working/stop-hook.cjs"));
+  const other = cmds.find((c) => !isKit(c));
+  if (cmds.some(isKit)) console.log("kit");
+  else if (other) console.log("other " + other);
+  else console.log("no");
 } catch { console.log("no"); }
 NODE
 )"
@@ -402,10 +409,17 @@ NODE
   if [ "$DO_STOP_HOOK" = "0" ]; then
     say "skipped the Stop hook (--no-stop-hook)"
     remove_hook "$SETTINGS" Stop "keep-working/stop-hook.cjs"
-  elif [ "$USER_STOP" = "yes" ]; then
-    say "SKIPPED the Stop hook: ~/.claude/settings.json already wires stop-hook.cjs (one wiring, never both)"
+  elif [ "$USER_STOP" = "kit" ]; then
+    say "SKIPPED the Stop hook: ~/.claude/settings.json already wires this kit's keep-working/stop-hook.cjs (one wiring, never both)"
     remove_hook "$SETTINGS" Stop "keep-working/stop-hook.cjs"
   else
+    case "$USER_STOP" in
+      other\ *)
+        say "WARNING: ~/.claude/settings.json wires another stop-hook.cjs, not this kit's: ${USER_STOP#other }"
+        say "         The kit's project Stop hook is installed as usual. That other hook is not this kit's, so it may not read"
+        say "         keep-working.on, and two Stop hooks may both act on a session; check what it does, or remove it from ~/.claude/settings.json."
+        ;;
+    esac
     # shellcheck disable=SC2016
     merge_hook "$SETTINGS" Stop "" \
       'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' "keep-working/stop-hook.cjs"

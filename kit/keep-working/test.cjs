@@ -2469,4 +2469,38 @@ function runStatus(ctx, input, args) {
   assert('147e one released task among planned ones wakes', blocked(plate([{ task_id: 1, status: 'todo', planned: true }, { task_id: 2, status: 'todo' }])));
 }
 
+// ── Review round 5 - preflight names a Stop hook that does not read keep-working.on ─────
+{
+  const userSettings = (cmd) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } });
+  const run = (userJson, projectJson, extraFiles) => {
+    const dir = projectJson ? withProjectSettings(projectJson) : tempProject(false);
+    const userCfg = path.join(dir, 'usercfg');
+    fs.mkdirSync(userCfg, { recursive: true });
+    if (userJson) fs.writeFileSync(path.join(userCfg, 'settings.json'), userJson);
+    for (const [name, text] of Object.entries(extraFiles || {})) fs.writeFileSync(path.join(dir, name), text);
+    return { dir, r: runToggle(dir, ['preflight'], { CLAUDE_CONFIG_DIR: userCfg }) };
+  };
+  // 150: another tool's hook reads its own marker, so it is named and the STOP HOOK line says nothing reads keep-working.on
+  const busMode = run(userSettings('node /nonexistent/auto/stop-hook.cjs'));
+  assert('150 a user-level Stop hook that does not read keep-working.on is named with its file',
+    busMode.r.status === 0 && busMode.r.stdout.includes('user: a Stop hook that does not read keep-working.on: node /nonexistent/auto/stop-hook.cjs') &&
+      busMode.r.stdout.includes(path.join(busMode.dir, 'usercfg', 'settings.json')));
+  assert('150b ...and with no kit hook anywhere the preflight says no Stop hook reads the marker (the verdict line is unchanged)',
+    busMode.r.stdout.includes('STOP HOOK: no wired Stop hook reads keep-working.on') && busMode.r.stdout.includes('PREFLIGHT: CLEAR'));
+  // 150c: the same hook with a script that does read the marker is not named
+  const readsIt = run(null, null, { 'other-hook.cjs': "const m = '.claude/keep-working.on';" });
+  const own = path.join(readsIt.dir, 'other-hook.cjs');
+  fs.writeFileSync(path.join(readsIt.dir, 'usercfg', 'settings.json'), userSettings('node ' + own));
+  const readsIt2 = runToggle(readsIt.dir, ['preflight'], { CLAUDE_CONFIG_DIR: path.join(readsIt.dir, 'usercfg') });
+  assert('150c a Stop hook whose script reads keep-working.on is not named and counts as wired',
+    !readsIt2.stdout.includes('does not read keep-working.on') && !readsIt2.stdout.includes('STOP HOOK:'));
+  // 150d: the kit's own project hook is wired and an extra foreign one is named; no STOP HOOK line
+  const both = run(
+    userSettings('node /nonexistent/auto/stop-hook.cjs'),
+    JSON.stringify({ permissions: { ask: [], deny: [] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' }] }] } }),
+  );
+  assert('150d the kit hook in the project plus a foreign user hook: the foreign one is named, no STOP HOOK line',
+    both.r.stdout.includes('user: a Stop hook that does not read keep-working.on') && !both.r.stdout.includes('project: a Stop hook that does not read') && !both.r.stdout.includes('STOP HOOK:'));
+}
+
 console.log('OK: ' + passed + ' cases');
