@@ -10,7 +10,7 @@
 #     so a name or id split over a line break is still caught.
 #   - The owner's llm-bus URL is allowed.
 #
-#   scripts/check-scrub.sh [DIR]     scan DIR (default: the repo root); exit 1 on any hit
+#   scripts/check-scrub.sh [DIR]     scan DIR (default: kit/, the published kit; the engine under src/, test/ and docs/ is not scanned); exit 1 on any hit
 #   scripts/check-scrub.sh --self-test
 #                                    plant a banned term, an em dash and an internal id in a temp
 #                                    dir and prove the check fails on each, then prove a clean dir
