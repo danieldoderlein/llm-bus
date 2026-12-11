@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LLM Bus waiter as a launchd LaunchAgent. Render the @...@ placeholders (see README.md), then:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.llm-bus.waiter.plist
+     A LaunchAgent runs only while its user is logged in. The token is NOT in this file: the shell line below
+     reads it from ~/.config/llm-bus/waiter.env (mode 600). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.llm-bus.waiter</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>export PATH="@PATH@"; set -a; . "$HOME/.config/llm-bus/waiter.env"; set +a; node @REPO@/.llm-bus/kit/waiter/waiter.cjs --url https://mcp.llm-bus.com --assignees @AGENT@ --skip-own --batch --lock .llm-bus/session.lock --max-runs 6 --state .llm-bus/waiter.cursor --exec "@EXEC@"; rc=$?; case $rc in 2|3|4|5) echo "waiter refused (exit $rc): not restarting" &gt;&amp;2; exit 0;; esac; exit $rc</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/llm-bus-waiter.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/llm-bus-waiter.log</string>
+</dict>
+</plist>

@@ -20,11 +20,11 @@ function assert(name, ok) {
 }
 
 /** A mock wake channel: `script` is a list of replies, one per request; the last repeats as 200 empty. */
-function mock(script) {
+function mock(script, repeat) {
   const seen = [];
   const server = http.createServer((req, res) => {
     seen.push({ url: req.url, auth: req.headers.authorization });
-    const step = script.shift() || { status: 200, body: { cursor: 99, changed: [], posts: [] } };
+    const step = (repeat ? script[0] : script.shift()) || { status: 200, body: { cursor: 99, changed: [], posts: [] } };
     res.writeHead(step.status, { "content-type": "application/json" });
     res.end(JSON.stringify(step.body));
   });
@@ -113,6 +113,133 @@ function run(port, args, env) {
     const r = await run(m.port, ["--once", "--state", state], { LLM_BUS_TOKEN: "t" });
     m.server.close();
     assert("5 retried after a 503 and then succeeded", r.code === 0 && m.seen.length === 2 && r.out[0].cursor === 4);
+  }
+  // 6. --skip-own drops this token's own task and comment rows (the reply's `actor`), keeps posts, and a reply
+  // left with nothing still saves its cursor and runs nothing.
+  {
+    const state = path.join(tmp, "c6");
+    const marks = path.join(tmp, "marks6");
+    fs.writeFileSync(state, "1\n");
+    const m = await mock([
+      { status: 200, body: { cursor: 8, actor: "me/bot", changed: [{ task_id: 1, actor: "me/bot" }, { task_id: 2, actor: "pat" }], posts: [{ post_id: 4 }], comment_pointers: [{ task_id: 1, comment_id: 5, actor: "me/bot" }] } },
+      { status: 200, body: { cursor: 9, actor: "me/bot", changed: [{ task_id: 3, actor: "me/bot" }], posts: [], comment_pointers: [] } },
+    ]);
+    const cmd = `cat >> ${JSON.stringify(marks)}; echo "@@ $LLM_BUS_EVENTS" >> ${JSON.stringify(marks)}`;
+    const r1 = await run(m.port, ["--once", "--state", state, "--skip-own", "--batch", "--exec", cmd], { LLM_BUS_TOKEN: "t" });
+    assert("6 own rows are dropped, the other actor's and the post kept", r1.out.map((o) => (o.task_id || "") + o.type).join(",") === "2task,post");
+    const afterFirst = fs.readFileSync(marks, "utf8");
+    assert("6 one batch exec: both lines on stdin, LLM_BUS_EVENTS=2", afterFirst.trim().split("\n").length === 3 && afterFirst.includes("@@ 2"));
+    const r2 = await run(m.port, ["--once", "--state", state, "--skip-own", "--batch", "--exec", cmd], { LLM_BUS_TOKEN: "t" });
+    m.server.close();
+    assert("6 an all-own reply runs nothing, saves its cursor and says so", fs.readFileSync(marks, "utf8") === afterFirst && fs.readFileSync(state, "utf8").trim() === "9" && /dropped 1 of 1/.test(r2.err) && r2.out.length === 0);
+  }
+  // 7. Without the flags the same replies run once per line (the defaults are untouched), and --batch, --lock and
+  // --max-runs need --exec.
+  {
+    const state = path.join(tmp, "c7");
+    const marks = path.join(tmp, "marks7");
+    fs.writeFileSync(state, "1\n");
+    const m = await mock([{ status: 200, body: { cursor: 8, actor: "me/bot", changed: [{ task_id: 1, actor: "me/bot" }, { task_id: 2, actor: "me/bot" }] } }]);
+    await run(m.port, ["--once", "--state", state, "--exec", `cat >> ${JSON.stringify(marks)}`], { LLM_BUS_TOKEN: "t" });
+    m.server.close();
+    assert("7 default: both own rows still run, one exec each", fs.readFileSync(marks, "utf8").trim().split("\n").length === 2);
+    for (const f of [["--batch"], ["--lock", path.join(tmp, "x.lock")], ["--max-runs", "2"]]) {
+      const m2 = await mock([]);
+      const r = await run(m2.port, ["--once", "--state", path.join(tmp, "c7b"), ...f], { LLM_BUS_TOKEN: "t" });
+      m2.server.close();
+      assert("7 " + f[0] + " without --exec exits 1", r.code === 1 && /needs --exec/.test(r.err));
+    }
+  }
+  // 8. --lock defers while a live pid holds the file (no exec, cursor not saved, polled about once a second) and
+  // runs once the holder is gone; a dead pid is taken over and the waiter's own lock is released after the exec.
+  {
+    const state = path.join(tmp, "c8");
+    const lock = path.join(tmp, "l8", "session.lock");
+    const marks = path.join(tmp, "marks8");
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(state, "1\n");
+    const holder = spawn("sleep", ["30"]);
+    fs.writeFileSync(lock, JSON.stringify({ pid: holder.pid, by: "session" }) + "\n");
+    const m = await mock([{ status: 200, body: { cursor: 8, actor: "me/bot", changed: [{ task_id: 2, actor: "pat" }] } }], true);
+    const cmd = `cat >> ${JSON.stringify(marks)}; echo "lock=$LLM_BUS_LOCK_HELD" >> ${JSON.stringify(marks)}`;
+    const child = spawn(process.execPath, [WAITER, "--url", "http://127.0.0.1:" + m.port, "--state", state, "--timeout", "1", "--batch", "--lock", lock, "--exec", cmd], { env: { ...process.env, LLM_BUS_TOKEN: "t" }, stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    await new Promise((r) => setTimeout(r, 3200));
+    const polls = m.seen.length;
+    assert("8 held lock: no exec, cursor unchanged, deferral logged once", !fs.existsSync(marks) && fs.readFileSync(state, "utf8").trim() === "1" && err.split("deferring").length === 2);
+    assert("8 held lock: about one poll a second, never hot", polls >= 2 && polls <= 5);
+    holder.kill("SIGKILL");
+    await new Promise((r) => setTimeout(r, 2500));
+    child.kill("SIGTERM");
+    await new Promise((r) => child.on("exit", r));
+    m.server.close();
+    assert("8 holder gone: one exec ran, with the lock path in its environment", fs.existsSync(marks) && fs.readFileSync(marks, "utf8").includes("lock=" + lock));
+    assert("8 and the cursor moved and the lock is released", fs.readFileSync(state, "utf8").trim() === "8" && !fs.existsSync(lock));
+    fs.writeFileSync(lock, JSON.stringify({ pid: 99999999, by: "session" }) + "\n");
+    const m3 = await mock([{ status: 200, body: { cursor: 9, actor: "me/bot", changed: [{ task_id: 3, actor: "pat" }] } }]);
+    const seen = path.join(tmp, "seen8");
+    const r = await run(m3.port, ["--once", "--state", state, "--batch", "--lock", lock, "--exec", `cat ${JSON.stringify(lock)} > ${JSON.stringify(seen)}`], { LLM_BUS_TOKEN: "t" });
+    m3.server.close();
+    assert("8 a dead pid's lock is taken over (exec ran under the waiter's own claim) and released", r.code === 0 && JSON.parse(fs.readFileSync(seen, "utf8")).by === "waiter" && !fs.existsSync(lock));
+  }
+  // 9. --max-runs: the third reply inside the window is deferred, the cap is named, the cursor stays; old
+  // entries age out.
+  {
+    const state = path.join(tmp, "c9");
+    const marks = path.join(tmp, "marks9");
+    fs.writeFileSync(state, "1\n");
+    const reply = (c) => ({ status: 200, body: { cursor: c, actor: "me/bot", changed: [{ task_id: c, actor: "pat" }] } });
+    const args = ["--once", "--state", state, "--batch", "--max-runs", "2", "--per", "3600", "--exec", `cat >> ${JSON.stringify(marks)}`];
+    const m = await mock([reply(2), reply(3), reply(4), reply(5)]);
+    await run(m.port, args, { LLM_BUS_TOKEN: "t" });
+    await run(m.port, args, { LLM_BUS_TOKEN: "t" });
+    const r3 = await run(m.port, args, { LLM_BUS_TOKEN: "t" });
+    assert("9 third reply deferred: two execs, cap named, cursor kept", fs.readFileSync(marks, "utf8").trim().split("\n").length === 2 && /cap 2 per 3600s reached/.test(r3.err) && fs.readFileSync(state, "utf8").trim() === "3");
+    const runs = JSON.parse(fs.readFileSync(state + ".runs", "utf8"));
+    fs.writeFileSync(state + ".runs", JSON.stringify(runs.map((t) => t - 7200000)) + "\n");
+    await run(m.port, args, { LLM_BUS_TOKEN: "t" });
+    m.server.close();
+    assert("9 entries older than --per are pruned and the run goes ahead", fs.readFileSync(marks, "utf8").trim().split("\n").length === 3);
+  }
+  // 10. session-lock.cjs: start writes this session's claim, end removes only its own, a live holder is left alone
+  // with a warning, a dead one is replaced, a waiter-started session writes nothing, and every error exits 0.
+  {
+    const SL = path.join(__dirname, "session-lock.cjs");
+    const dir = path.join(tmp, "sl");
+    const lock = path.join(dir, ".llm-bus", "session.lock");
+    const hook = (mode, sid, env, args) =>
+      new Promise((resolve) => {
+        const c = spawn(process.execPath, [SL, mode, ...(args || [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: dir, LLM_BUS_LOCK_HELD: "", ...(env || {}) }, stdio: ["pipe", "ignore", "pipe"] });
+        let e = "";
+        c.stderr.on("data", (d) => (e += d));
+        c.on("exit", (code) => resolve({ code, err: e }));
+        c.stdin.end(JSON.stringify({ session_id: sid }));
+      });
+    fs.mkdirSync(dir, { recursive: true });
+    let r = await hook("start", "s1");
+    const held = JSON.parse(fs.readFileSync(lock, "utf8"));
+    assert("10 start writes the lock: by session, session id, this test process as the first non-shell ancestor", r.code === 0 && held.by === "session" && held.session_id === "s1" && held.pid === process.pid);
+    await hook("end", "s1");
+    assert("10 end of the owner removes the lock", !fs.existsSync(lock));
+    const other = spawn("sleep", ["30"]); // another live process holds the checkout
+    fs.writeFileSync(lock, JSON.stringify({ pid: other.pid, by: "session", session_id: "s1" }) + "\n");
+    r = await hook("start", "s2");
+    assert("10 a second live session warns and leaves the first lock", r.code === 0 && /holds this checkout/.test(r.err) && JSON.parse(fs.readFileSync(lock, "utf8")).session_id === "s1");
+    await hook("end", "s2");
+    assert("10 end of another session removes nothing", fs.existsSync(lock));
+    other.kill("SIGKILL");
+    fs.unlinkSync(lock);
+    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.writeFileSync(lock, JSON.stringify({ pid: 99999999, by: "session", session_id: "old" }) + "\n");
+    await hook("start", "s3");
+    assert("10 a dead holder is replaced", JSON.parse(fs.readFileSync(lock, "utf8")).session_id === "s3");
+    await hook("end", "s3");
+    r = await hook("start", "s4", { LLM_BUS_LOCK_HELD: lock });
+    assert("10 a session the waiter started writes nothing", r.code === 0 && !fs.existsSync(lock));
+    fs.writeFileSync(path.join(dir, "blocked"), "a file, not a directory\n"); // an unusable path
+    r = await hook("start", "s5", {}, ["--lock", "blocked/x/session.lock"]);
+    assert("10 an error is fail-open: exit 0 with a stderr note", r.code === 0 && /ignored/.test(r.err));
   }
   console.log("OK: " + passed + " cases");
 })();
