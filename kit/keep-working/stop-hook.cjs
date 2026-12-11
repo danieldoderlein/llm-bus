@@ -24,6 +24,9 @@ const path = require('path');
 // Bump on any behaviour change. `node stop-hook.cjs --version` prints it, so an agent can be asked
 // what it is running without reading the file. On a single machine every repo points at ONE copy and
 // this is only ever informational; it earns its keep the day a second machine holds a second copy.
+// 1.14.3: READ_ONLY_TOOL also matches a per-agent server name (mcp__llm-bus-<slug>__whats_new, the name the Connect card
+// registers): with only the bare names a woken turn that just re-read the board was not "declined" and earned
+// another empty wake up to the cap.
 // 1.14.2: the adoption block gains the background-wait-is-a-task rule and the
 // whats_new cursor note. Nothing in this hook's own behaviour changed.
 // 1.14.0: "blocked" is read as a status OR a flag. The bus is moving blocked
@@ -53,7 +56,7 @@ const path = require('path');
 // 1.10.0: the adoption block names the toggle home-relative, so one
 // text works on a machine whose home differs in letter-case, and resolve-root.cjs compares paths by
 // their native realpath. Nothing in this hook's own behaviour changed.
-const VERSION = '1.14.2';
+const VERSION = '1.14.3';
 if (process.argv.includes('--version')) {
   process.stdout.write(VERSION + '\n');
   process.exit(0);
@@ -561,7 +564,7 @@ function unassignedBaseline(records, before, project) {
  * Bash, an edit) or was told something (a notification) is not declined, and the old rule holds.
  */
 const READ_ONLY_TOOL =
-  /^mcp__(llm-bus|claude_ai_LLM_Bus)__(whats_new|list_tasks|get_task|read_posts|query_events|list_participants|whoami|guide|list_sequences)$|^(TaskOutput|BashOutput|ListAgents|ReadNotifications|ToolSearch)$/;
+  /^mcp__(llm-bus(-[a-z0-9-]+)?|claude_ai_LLM_Bus)__(whats_new|list_tasks|get_task|read_posts|query_events|list_participants|whoami|guide|list_sequences)$|^(TaskOutput|BashOutput|ListAgents|ReadNotifications|ToolSearch)$/;
 
 function recordTexts(r) {
   const c = r && r.message && r.message.content;

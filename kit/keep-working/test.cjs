@@ -886,7 +886,7 @@ function withProjectSettings(json) {
 // 48. The version the fleet checks against.
 {
   const r = spawnSync('node', [HOOK, '--version'], { encoding: 'utf8' });
-  assert('48 the hook reports 1.14.2', r.status === 0 && r.stdout.trim() === '1.14.2');
+  assert('48 the hook reports 1.14.3', r.status === 0 && r.stdout.trim() === '1.14.3');
 }
 
 // ── Guard 2 staleness ────────────────────────────────────────
@@ -2190,6 +2190,20 @@ function runStatus(ctx, input, args) {
   }
   for (const tool of ['Read', 'Bash', 'Edit', 'mcp__llm-bus__post', 'mcp__llm-bus__task_ship']) {
     assert('126 ' + tool + ' after the wake is not read-only: wakes', blocked(run([...first, busToolUse(tool), wn(), busToolResult(D(held)), assistantText()])));
+  }
+
+  // 1.14.3: the Connect card registers each agent as mcp__llm-bus-<owner>-<agent>__. The same rules hold under that name.
+  {
+    const pwn = () => busToolUse('mcp__llm-bus-owner-lead__whats_new');
+    const pfirst = [human('continue'), pwn(), busToolResult(D(held)), injectedMeta()];
+    assert('124a per-agent server name: a woken turn that only re-read the board is not woken again',
+      quiet(run([...pfirst, pwn(), busToolResult(D(held)), assistantText()])));
+    for (const tool of ['mcp__llm-bus-owner-lead__list_tasks', 'mcp__llm-bus-owner-lead__read_posts', 'mcp__llm-bus-lead__whoami', 'mcp__llm-bus-a1-b2-c3__query_events']) {
+      assert('125a per-agent ' + tool + ' after the wake is read-only: quiet', quiet(run([...pfirst, busToolUse(tool), pwn(), busToolResult(D(held)), assistantText()])));
+    }
+    for (const tool of ['mcp__llm-bus-owner-lead__post', 'mcp__llm-bus-owner-lead__task_ship', 'mcp__llm-bus-owner-lead__admin_provision', 'mcp__llm-bus-Owner__whoami', 'mcp__llm-bus-x_y__whoami', 'mcp__llm-busx__whoami']) {
+      assert('126a per-agent ' + tool + ' after the wake is not read-only: wakes', blocked(run([...pfirst, busToolUse(tool), pwn(), busToolResult(D(held)), assistantText()])));
+    }
   }
 }
 
