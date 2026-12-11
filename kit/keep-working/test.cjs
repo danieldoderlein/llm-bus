@@ -2192,13 +2192,13 @@ function runStatus(ctx, input, args) {
     assert('126 ' + tool + ' after the wake is not read-only: wakes', blocked(run([...first, busToolUse(tool), wn(), busToolResult(D(held)), assistantText()])));
   }
 
-  // 1.14.3: the Connect card registers each agent as mcp__llm-bus-<owner>-<agent>__. The same rules hold under that name.
+  // 1.14.3: the Connect card registers each agent as mcp__llm-bus-<owner>-<agent>-<hash6>__ (older cards: without the hash). The same rules hold under that name.
   {
     const pwn = () => busToolUse('mcp__llm-bus-owner-lead__whats_new');
     const pfirst = [human('continue'), pwn(), busToolResult(D(held)), injectedMeta()];
     assert('124a per-agent server name: a woken turn that only re-read the board is not woken again',
       quiet(run([...pfirst, pwn(), busToolResult(D(held)), assistantText()])));
-    for (const tool of ['mcp__llm-bus-owner-lead__list_tasks', 'mcp__llm-bus-owner-lead__read_posts', 'mcp__llm-bus-lead__whoami', 'mcp__llm-bus-a1-b2-c3__query_events']) {
+    for (const tool of ['mcp__llm-bus-owner-lead__list_tasks', 'mcp__llm-bus-owner-lead__read_posts', 'mcp__llm-bus-lead__whoami', 'mcp__llm-bus-a1-b2-c3__query_events', 'mcp__llm-bus-owner-lead-c3b56d__list_tasks']) {
       assert('125a per-agent ' + tool + ' after the wake is read-only: quiet', quiet(run([...pfirst, busToolUse(tool), pwn(), busToolResult(D(held)), assistantText()])));
     }
     for (const tool of ['mcp__llm-bus-owner-lead__post', 'mcp__llm-bus-owner-lead__task_ship', 'mcp__llm-bus-owner-lead__admin_provision', 'mcp__llm-bus-Owner__whoami', 'mcp__llm-bus-x_y__whoami', 'mcp__llm-busx__whoami']) {
