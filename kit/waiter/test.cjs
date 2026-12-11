@@ -150,38 +150,68 @@ function run(port, args, env) {
       assert("7 " + f[0] + " without --exec exits 1", r.code === 1 && /needs --exec/.test(r.err));
     }
   }
-  // 8. --lock defers while a live pid holds the file (no exec, cursor not saved, polled about once a second) and
-  // runs once the holder is gone; a dead pid is taken over and the waiter's own lock is released after the exec.
+  // 8. --lock names a directory of claims, one file per holder. ANY live claim defers (no exec, cursor not saved, polled
+  // about once a second); only when the last one is gone does one exec run. A dead pid's claim is deleted, the waiter's
+  // own claim exists during the exec and is withdrawn after it, and what a claim says is logged escaped.
   {
     const state = path.join(tmp, "c8");
     const lock = path.join(tmp, "l8", "session.lock");
     const marks = path.join(tmp, "marks8");
-    fs.mkdirSync(path.dirname(lock), { recursive: true });
+    fs.mkdirSync(lock, { recursive: true });
     fs.writeFileSync(state, "1\n");
-    const holder = spawn("sleep", ["30"]);
-    fs.writeFileSync(lock, JSON.stringify({ pid: holder.pid, by: "session" }) + "\n");
+    const holderA = spawn("sleep", ["30"]);
+    const holderB = spawn("sleep", ["30"]);
+    fs.writeFileSync(path.join(lock, "s-a.json"), JSON.stringify({ pid: holderA.pid, by: "ev\u001b[31mil" }) + "\n");
+    fs.writeFileSync(path.join(lock, "s-b.json"), JSON.stringify({ pid: holderB.pid, by: "session" }) + "\n");
     const m = await mock([{ status: 200, body: { cursor: 8, actor: "me/bot", changed: [{ task_id: 2, actor: "pat" }] } }], true);
-    const cmd = `cat >> ${JSON.stringify(marks)}; echo "lock=$LLM_BUS_LOCK_HELD" >> ${JSON.stringify(marks)}`;
+    const cmd = `cat >> ${JSON.stringify(marks)}; echo "lock=$LLM_BUS_LOCK_HELD" >> ${JSON.stringify(marks)}; ls ${JSON.stringify(lock)} >> ${JSON.stringify(marks)}; sleep 4`;
     const child = spawn(process.execPath, [WAITER, "--url", "http://127.0.0.1:" + m.port, "--state", state, "--timeout", "1", "--batch", "--lock", lock, "--exec", cmd], { env: { ...process.env, LLM_BUS_TOKEN: "t" }, stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     await new Promise((r) => setTimeout(r, 3200));
     const polls = m.seen.length;
-    assert("8 held lock: no exec, cursor unchanged, deferral logged once", !fs.existsSync(marks) && fs.readFileSync(state, "utf8").trim() === "1" && err.split("deferring").length === 2);
-    assert("8 held lock: about one poll a second, never hot", polls >= 2 && polls <= 5);
-    holder.kill("SIGKILL");
+    assert("8 two live claims: no exec, cursor unchanged", !fs.existsSync(marks) && fs.readFileSync(state, "utf8").trim() === "1");
+    assert("8 the deferral is logged once per holder and escaped, never raw", err.split("deferring").length === 2 && !err.includes("\u001b") && err.includes("\\u001b"));
+    assert("8 about one poll a second, never hot", polls >= 2 && polls <= 5);
+    holderA.kill("SIGKILL");
     await new Promise((r) => setTimeout(r, 2500));
+    assert("8 one session ended: the other's claim still defers", !fs.existsSync(marks));
+    holderB.kill("SIGKILL");
+    for (let i = 0; i < 200 && !fs.existsSync(marks); i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 150));
     child.kill("SIGTERM");
     await new Promise((r) => child.on("exit", r));
     m.server.close();
-    assert("8 holder gone: one exec ran, with the lock path in its environment", fs.existsSync(marks) && fs.readFileSync(marks, "utf8").includes("lock=" + lock));
-    assert("8 and the cursor moved and the lock is released", fs.readFileSync(state, "utf8").trim() === "8" && !fs.existsSync(lock));
-    fs.writeFileSync(lock, JSON.stringify({ pid: 99999999, by: "session" }) + "\n");
+    const out = fs.existsSync(marks) ? fs.readFileSync(marks, "utf8") : "";
+    assert("8 last claim gone: exactly one exec, with the lock directory in its environment", (out.match(/lock=/g) || []).length === 1 && out.includes("lock=" + lock));
+    assert("8 during the exec the directory held the waiter's own claim and nothing else", /waiter-\d+\.json/.test(out) && !/s-[ab]\.json/.test(out));
+    assert("8 a stop during the exec leaves the cursor and withdraws the waiter's own claim", fs.readFileSync(state, "utf8").trim() === "1" && fs.readdirSync(lock).length === 0);
+    fs.writeFileSync(path.join(lock, "s-dead.json"), JSON.stringify({ pid: 99999999, by: "session" }) + "\n");
     const m3 = await mock([{ status: 200, body: { cursor: 9, actor: "me/bot", changed: [{ task_id: 3, actor: "pat" }] } }]);
-    const seen = path.join(tmp, "seen8");
-    const r = await run(m3.port, ["--once", "--state", state, "--batch", "--lock", lock, "--exec", `cat ${JSON.stringify(lock)} > ${JSON.stringify(seen)}`], { LLM_BUS_TOKEN: "t" });
+    const r = await run(m3.port, ["--once", "--state", state, "--batch", "--lock", lock, "--exec", "true"], { LLM_BUS_TOKEN: "t" });
     m3.server.close();
-    assert("8 a dead pid's lock is taken over (exec ran under the waiter's own claim) and released", r.code === 0 && JSON.parse(fs.readFileSync(seen, "utf8")).by === "waiter" && !fs.existsSync(lock));
+    assert("8 a dead pid's claim is deleted and the exec runs", r.code === 0 && fs.readdirSync(lock).length === 0 && fs.readFileSync(state, "utf8").trim() === "9");
+  }
+  // 8b. --token-file is data: a command in it is never run or echoed (exit 2), the shape is checked, the environment wins.
+  {
+    const tf = path.join(tmp, "waiter.env");
+    const ran = path.join(tmp, "RAN");
+    const tok = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+    const env0 = { ...process.env };
+    delete env0.LLM_BUS_TOKEN;
+    fs.writeFileSync(tf, "LLM_BUS_TOKEN=" + tok + "\n", { mode: 0o600 });
+    const m = await mock([], true);
+    const r1 = await run(m.port, ["--once", "--state", path.join(tmp, "c8b"), "--token-file", tf], { ...env0 });
+    assert("8b the token file authenticates (Authorization header carries its token)", r1.code === 0 && m.seen[0].auth === "Bearer " + tok);
+    fs.writeFileSync(tf, tok + "\n", { mode: 0o600 });
+    const r2 = await run(m.port, ["--once", "--state", path.join(tmp, "c8c"), "--token-file", tf], { ...env0 });
+    assert("8b a file with only the token works", r2.code === 0);
+    fs.writeFileSync(tf, "LLM_BUS_TOKEN=claude touch " + ran + ' --header "x"\n', { mode: 0o600 });
+    const r3 = await run(m.port, ["--once", "--state", path.join(tmp, "c8d"), "--token-file", tf], { ...env0 });
+    assert("8b a file with a command in it exits 2, runs nothing and is not echoed", r3.code === 2 && !fs.existsSync(ran) && !r3.err.includes("touch"));
+    const r4 = await run(m.port, ["--once", "--state", path.join(tmp, "c8e"), "--token-file", tf], { ...process.env, LLM_BUS_TOKEN: "envtoken" });
+    m.server.close();
+    assert("8b the environment's token wins over the file", r4.code === 0);
   }
   // 9. --max-runs: the third reply inside the window is deferred, the cap is named, the cursor stays; old
   // entries age out.
@@ -202,12 +232,13 @@ function run(port, args, env) {
     m.server.close();
     assert("9 entries older than --per are pruned and the run goes ahead", fs.readFileSync(marks, "utf8").trim().split("\n").length === 3);
   }
-  // 10. session-lock.cjs: start writes this session's claim, end removes only its own, a live holder is left alone
-  // with a warning, a dead one is replaced, a waiter-started session writes nothing, and every error exits 0.
+  // 10. session-lock.cjs: every session writes and removes only its own claim file, so two sessions never release each
+  // other's; a session opened while a waiter's claim is live still takes its own; dead claims are deleted; a session the
+  // waiter started writes nothing; a young torn file is left alone; every error exits 0.
   {
     const SL = path.join(__dirname, "session-lock.cjs");
     const dir = path.join(tmp, "sl");
-    const lock = path.join(dir, ".llm-bus", "session.lock");
+    const lockDir = path.join(dir, ".llm-bus", "session.lock");
     const hook = (mode, sid, env, args) =>
       new Promise((resolve) => {
         const c = spawn(process.execPath, [SL, mode, ...(args || [])], { env: { ...process.env, CLAUDE_PROJECT_DIR: dir, LLM_BUS_LOCK_HELD: "", ...(env || {}) }, stdio: ["pipe", "ignore", "pipe"] });
@@ -216,30 +247,50 @@ function run(port, args, env) {
         c.on("exit", (code) => resolve({ code, err: e }));
         c.stdin.end(JSON.stringify({ session_id: sid }));
       });
+    const claims = () => (fs.existsSync(lockDir) ? fs.readdirSync(lockDir).sort() : []);
     fs.mkdirSync(dir, { recursive: true });
     let r = await hook("start", "s1");
-    const held = JSON.parse(fs.readFileSync(lock, "utf8"));
-    assert("10 start writes the lock: by session, session id, this test process as the first non-shell ancestor", r.code === 0 && held.by === "session" && held.session_id === "s1" && held.pid === process.pid);
-    await hook("end", "s1");
-    assert("10 end of the owner removes the lock", !fs.existsSync(lock));
-    const other = spawn("sleep", ["30"]); // another live process holds the checkout
-    fs.writeFileSync(lock, JSON.stringify({ pid: other.pid, by: "session", session_id: "s1" }) + "\n");
-    r = await hook("start", "s2");
-    assert("10 a second live session warns and leaves the first lock", r.code === 0 && /holds this checkout/.test(r.err) && JSON.parse(fs.readFileSync(lock, "utf8")).session_id === "s1");
-    await hook("end", "s2");
-    assert("10 end of another session removes nothing", fs.existsSync(lock));
-    other.kill("SIGKILL");
-    fs.unlinkSync(lock);
-    fs.mkdirSync(path.dirname(lock), { recursive: true });
-    fs.writeFileSync(lock, JSON.stringify({ pid: 99999999, by: "session", session_id: "old" }) + "\n");
-    await hook("start", "s3");
-    assert("10 a dead holder is replaced", JSON.parse(fs.readFileSync(lock, "utf8")).session_id === "s3");
+    const held = JSON.parse(fs.readFileSync(path.join(lockDir, "s-s1.json"), "utf8"));
+    assert("10 start writes this session's own claim (by session, session id, the first non-shell ancestor's pid)", r.code === 0 && held.by === "session" && held.session_id === "s1" && held.pid === process.pid);
+    // a second session from another process: its claim is separate and the first stays
+    const other = spawn("sleep", ["30"]);
+    fs.writeFileSync(path.join(lockDir, "s-s2.json"), JSON.stringify({ pid: other.pid, by: "session", session_id: "s2" }) + "\n");
+    r = await hook("start", "s3");
+    assert("10 a third session takes its own claim and warns that others are live", r.code === 0 && /another claim is live/.test(r.err) && claims().join() === "s-s1.json,s-s2.json,s-s3.json");
     await hook("end", "s3");
-    r = await hook("start", "s4", { LLM_BUS_LOCK_HELD: lock });
-    assert("10 a session the waiter started writes nothing", r.code === 0 && !fs.existsSync(lock));
-    fs.writeFileSync(path.join(dir, "blocked"), "a file, not a directory\n"); // an unusable path
-    r = await hook("start", "s5", {}, ["--lock", "blocked/x/session.lock"]);
+    assert("10 end removes that session's file and nobody else's", claims().join() === "s-s1.json,s-s2.json");
+    await hook("end", "s1");
+    assert("10 the first session ending leaves the second's claim", claims().join() === "s-s2.json");
+    await hook("end", "never-started");
+    assert("10 an end for a session that never started removes nothing", claims().join() === "s-s2.json");
+    // a waiter's claim is live (its exec is running): a person's session still takes its own
+    const w = spawn("sleep", ["30"]);
+    fs.writeFileSync(path.join(lockDir, "waiter-" + w.pid + ".json"), JSON.stringify({ pid: w.pid, by: "waiter" }) + "\n");
+    r = await hook("start", "s4");
+    assert("10 a session opened while the waiter's exec runs still takes its own claim", claims().includes("s-s4.json") && /another claim is live/.test(r.err));
+    await hook("end", "s4");
+    other.kill("SIGKILL");
+    w.kill("SIGKILL");
+    await new Promise((x) => setTimeout(x, 200));
+    r = await hook("start", "s5");
+    assert("10 dead claims are deleted by the next session", claims().join() === "s-s5.json" && !/another claim/.test(r.err));
+    await hook("end", "s5");
+    fs.writeFileSync(path.join(lockDir, "torn.json"), "");
+    await hook("start", "s6");
+    assert("10 a half-written file younger than 5s is left alone", claims().includes("torn.json"));
+    fs.rmSync(path.join(lockDir, "torn.json"));
+    await hook("end", "s6");
+    r = await hook("start", "s7", { LLM_BUS_LOCK_HELD: lockDir });
+    assert("10 a session the waiter started writes nothing", r.code === 0 && claims().length === 0);
+    fs.writeFileSync(path.join(dir, "blocked"), "a file, not a directory\n");
+    r = await hook("start", "s8", {}, ["--lock", "blocked/x/session.lock"]);
     assert("10 an error is fail-open: exit 0 with a stderr note", r.code === 0 && /ignored/.test(r.err));
+    // an older install's single lock FILE is replaced by the directory
+    fs.rmSync(lockDir, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(lockDir), { recursive: true });
+    fs.writeFileSync(lockDir, JSON.stringify({ pid: 99999999, by: "session" }) + "\n");
+    await hook("start", "s9");
+    assert("10 an older single lock file is replaced by the claims directory", fs.statSync(lockDir).isDirectory() && claims().join() === "s-s9.json");
   }
   console.log("OK: " + passed + " cases");
 })();

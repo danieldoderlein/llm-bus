@@ -5,17 +5,19 @@
 //   node session-lock.cjs start [--lock .llm-bus/session.lock]     (SessionStart hook)
 //   node session-lock.cjs end   [--lock .llm-bus/session.lock]     (SessionEnd hook)
 //
-// The hook JSON arrives on stdin (session_id). The lock path is resolved against $CLAUDE_PROJECT_DIR (or the
-// hook's cwd), and must be the same file the waiter's --lock names.
+// The lock is a DIRECTORY of claims, one file per holder, and it must be the directory the waiter's --lock names.
+// Every session writes and removes only its own file (s-<session_id>.json), so two sessions can never release each
+// other's claim, and the waiter defers while ANY claim names a live process. The hook JSON arrives on stdin
+// (session_id); the path is resolved against $CLAUDE_PROJECT_DIR (or the hook's cwd).
 //
-// start: does nothing when LLM_BUS_LOCK_HELD is set (the waiter started this session and already holds the lock).
+// start: does nothing when LLM_BUS_LOCK_HELD is set (the waiter started this session and holds its own claim).
 //        Otherwise it finds the Claude Code process (the first non-shell ancestor of this hook, found with ps),
-//        and writes {"pid","by":"session","session_id","at"} with O_EXCL. If a live process already holds the
-//        file it warns on stderr and leaves it alone. A file whose pid is dead is replaced.
-// end:   removes the file only if it still names this session_id.
+//        writes {"pid","by":"session","session_id","at"} to its own file, deletes claims whose process is dead,
+//        and warns on stderr when another live claim exists (the waiter's exec may be running, or another session).
+// end:   removes this session's own file, and only that.
 //
-// A session killed by SIGHUP may never run its end hook: the waiter takes over a lock whose pid is dead.
-// Fail-open: any error prints one stderr line and exits 0, so a lock problem never blocks a session.
+// A session killed outright may never run its end hook: its claim names a dead pid, which the waiter and the next
+// session delete. Fail-open: any error prints one stderr line and exits 0, so a lock problem never blocks a session.
 "use strict";
 
 const fs = require("node:fs");
@@ -59,6 +61,45 @@ function readStdin() {
   }
 }
 
+/** Another live claim in the directory, or null. Dead claims are deleted; a half-written one younger than 5s is
+ *  left alone (its writer is between open and write) and counts as live. */
+function otherLive(dir, mine) {
+  let live = null;
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith(".json")) continue;
+    const file = path.join(dir, f);
+    if (file === mine) continue;
+    let held = null;
+    try {
+      held = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      /* torn or unreadable */
+    }
+    const pid = held && Number(held.pid);
+    if (Number.isInteger(pid) && pid > 0) {
+      if (pidAlive(pid)) {
+        live = live || held;
+        continue;
+      }
+    } else {
+      try {
+        if (Date.now() - fs.statSync(file).mtimeMs < 5000) {
+          live = live || { pid: 0, by: "unknown" };
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      /* someone else removed it */
+    }
+  }
+  return live;
+}
+
 function main() {
   const [mode, ...rest] = process.argv.slice(2);
   let lockArg = ".llm-bus/session.lock";
@@ -69,47 +110,33 @@ function main() {
   }
   const hook = readStdin();
   const base = process.env.CLAUDE_PROJECT_DIR || (typeof hook.cwd === "string" && hook.cwd) || process.cwd();
-  const file = path.resolve(base, lockArg);
+  const dir = path.resolve(base, lockArg);
   const sessionId = typeof hook.session_id === "string" ? hook.session_id : "";
+  const safeId = (sessionId || `pid-${process.ppid}`).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80);
+  const mine = path.join(dir, `s-${safeId}.json`);
 
   if (mode === "end") {
     try {
-      const held = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (held && held.by === "session" && sessionId && held.session_id === sessionId) fs.unlinkSync(file);
+      const held = JSON.parse(fs.readFileSync(mine, "utf8"));
+      if (held && held.by === "session" && (!sessionId || held.session_id === sessionId)) fs.unlinkSync(mine);
     } catch {
-      /* no lock, or not ours */
+      /* no claim of ours */
     }
     return;
   }
 
   if (process.env.LLM_BUS_LOCK_HELD) return;
+  try {
+    if (fs.statSync(dir).isFile()) fs.unlinkSync(dir); // an older install used one lock file: a directory replaces it
+  } catch {
+    /* no such path yet */
+  }
+  fs.mkdirSync(dir, { recursive: true });
   const pid = claudePid();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const fd = fs.openSync(file, "wx");
-      fs.writeSync(fd, JSON.stringify({ pid, by: "session", session_id: sessionId, at: new Date().toISOString() }) + "\n");
-      fs.closeSync(fd);
-      return;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-    }
-    let held = null;
-    try {
-      held = JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch {
-      /* torn file */
-    }
-    const hp = held && Number(held.pid);
-    if (Number.isInteger(hp) && hp > 0 && pidAlive(hp)) {
-      if (hp !== pid) process.stderr.write(`[session-lock] another session or the waiter holds this checkout (${held.by || "?"}, pid ${hp}): the waiter and this session may work the same board\n`);
-      return;
-    }
-    try {
-      fs.unlinkSync(file);
-    } catch {
-      /* gone already */
-    }
+  fs.writeFileSync(mine, JSON.stringify({ pid, by: "session", session_id: sessionId, at: new Date().toISOString() }) + "\n");
+  const other = otherLive(dir, mine);
+  if (other) {
+    process.stderr.write(`[session-lock] another claim is live on this checkout (${JSON.stringify(other.by ?? "?")}, pid ${JSON.stringify(other.pid)}): the waiter and this session may work the same board\n`);
   }
 }
 

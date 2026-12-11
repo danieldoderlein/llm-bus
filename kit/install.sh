@@ -28,7 +28,8 @@
 #                    instruction block, and a .gitignore entry for its marker file
 #   --no-stop-hook   with --keep-working: install everything except the project Stop hook. The installer also
 #                    skips it by itself when ~/.claude/settings.json already wires stop-hook.cjs (one wiring,
-#                    never both: two Stop hooks wake a session twice)
+#                    never both: two Stop hooks wake a session twice). Either way it REMOVES a project Stop
+#                    hook of this kit that an earlier run wired
 #   --target DIR     the repo to set up (default: the repo containing the current directory)
 #   --dry-run        print every change that would be made, and make none
 #   -h, --help       this text
@@ -242,6 +243,42 @@ NODE
   return 0
 }
 
+# remove_hook SETTINGS EVENT SIGNATURE: delete the command hooks under EVENT whose command contains SIGNATURE (and any
+# group or event list that this empties). Used when an earlier run wired a hook that this run now skips. Never touches
+# a file that is not a valid JSON object.
+remove_hook() {
+  local settings="$1" event="$2" signature="$3" rel out
+  rel="${settings#"$ROOT"/}"
+  [ -f "$settings" ] || return 0
+  command -v node >/dev/null 2>&1 || return 0
+  out="$(node - "$settings" "$event" "$signature" "$DRY" <<'NODE'
+const fs = require("fs");
+const [file, event, signature, dry] = process.argv.slice(2);
+let cfg;
+try { cfg = JSON.parse(fs.readFileSync(file, "utf8")); } catch { console.log("INVALID"); process.exit(0); }
+if (!cfg || typeof cfg !== "object" || Array.isArray(cfg) || !cfg.hooks || !Array.isArray(cfg.hooks[event])) { console.log("NONE"); process.exit(0); }
+let removed = 0;
+const groups = [];
+for (const g of cfg.hooks[event]) {
+  if (!g || !Array.isArray(g.hooks)) { groups.push(g); continue; }
+  const keep = g.hooks.filter((h) => !(h && typeof h.command === "string" && h.command.includes(signature)));
+  removed += g.hooks.length - keep.length;
+  if (keep.length) groups.push({ ...g, hooks: keep });
+}
+if (!removed) { console.log("NONE"); process.exit(0); }
+if (groups.length) cfg.hooks[event] = groups; else delete cfg.hooks[event];
+if (!Object.keys(cfg.hooks).length) delete cfg.hooks;
+if (dry !== "1") fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
+console.log("REMOVED");
+NODE
+)"
+  case "$out" in
+    REMOVED) act "removed the $event hook this kit wired in $rel earlier (a user-level one is wired now: one wiring, never both)"; CHANGED=1 ;;
+    INVALID) say "WARNING: $rel is not a valid JSON object, so an earlier $event hook of this kit could not be removed from it." ;;
+  esac
+  return 0
+}
+
 KIT_DEST="$ROOT/.llm-bus/kit"
 
 # 1. Instruction blocks.
@@ -364,8 +401,10 @@ NODE
   fi
   if [ "$DO_STOP_HOOK" = "0" ]; then
     say "skipped the Stop hook (--no-stop-hook)"
+    remove_hook "$SETTINGS" Stop "keep-working/stop-hook.cjs"
   elif [ "$USER_STOP" = "yes" ]; then
     say "SKIPPED the Stop hook: ~/.claude/settings.json already wires stop-hook.cjs (one wiring, never both)"
+    remove_hook "$SETTINGS" Stop "keep-working/stop-hook.cjs"
   else
     # shellcheck disable=SC2016
     merge_hook "$SETTINGS" Stop "" \

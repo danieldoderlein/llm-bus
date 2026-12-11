@@ -18,7 +18,8 @@
 //   LLM_BUS_TOKEN=<bearer> node waiter.cjs --url https://mcp.llm-bus.com [--projects a,b] [--lanes x,y]
 //       [--assignees h/agent,h/lead] [--state ./.llm-bus-waiter.cursor] [--timeout 60] [--exec "<cmd>"] [--once]
 //       [--host <machine> [--status-file <path>]]
-//       [--skip-own] [--batch] [--lock <path>] [--max-runs <N> [--per <seconds>]]    (all off by default)
+//       [--skip-own] [--batch] [--lock <dir>] [--max-runs <N> [--per <seconds>]]    (all off by default)
+//       [--token-file <path>]
 // --host marks this machine alive on the board: red once silent for twice the wait window, so
 // keep --exec short (start sessions detached) - no heartbeat goes out while it runs. --status-file's first
 // line, if the file exists, is sent as the host's status each call (e.g. "2 runs").
@@ -36,13 +37,24 @@
 //                   touched that task, so it reads the task anyway. A reply left with nothing still saves its cursor.
 //   --batch         run --exec ONCE per reply, not once per line: stdin gets every kept line (JSONL),
 //                   LLM_BUS_EVENTS=<count>, LLM_BUS_EVENT=<first line>. The first run's start line is one reply.
-//   --lock <path>   before an exec, take <path> (O_EXCL, {"pid","by":"waiter","at"}). If another live pid holds it
-//                   (an interactive session, see kit/waiter/session-lock.cjs) DEFER: no exec, no lines printed, the
-//                   cursor is NOT saved, sleep min(--timeout, 60)s, poll again - what piled up merges into the next
-//                   batch. A lock whose pid is dead is taken over. The exec gets LLM_BUS_LOCK_HELD=<abs path>.
+//   --lock <dir>    a directory of CLAIMS. Before an exec the waiter writes its own claim there
+//                   (waiter-<pid>.json) and then looks at every other claim: an interactive session writes one per
+//                   session (kit/waiter/session-lock.cjs), another waiter writes one. If any other claim names a live
+//                   pid (a lower pid wins between two waiters), DEFER: its claim is withdrawn, no exec, no lines
+//                   printed, the cursor is NOT saved, sleep min(--timeout, 60)s, poll again - what piled up merges
+//                   into the next batch. A claim whose pid is dead is deleted. Every claim has its own file, so
+//                   nobody can release another's. The exec gets LLM_BUS_LOCK_HELD=<abs dir>. A plain FILE at the
+//                   path (an older install) counts as one claim. A deferral is logged when its reason changes and
+//                   again every 10 minutes while it lasts.
 //   --max-runs N --per S   at most N exec starts (one per reply) in any S seconds (default 3600), counted in
 //                   <state>.runs. At the cap, defer exactly as for the lock and log when the next run is allowed.
 // --batch, --lock and --max-runs need --exec. Deferral always sleeps at least 1s.
+//   --token-file <path>   read the token from a file instead of the environment (the environment wins if both are
+//                   set). The file is DATA, never run or sourced: its first non-empty line is the token, or
+//                   LLM_BUS_TOKEN=<token> (the --token-env name). Anything that does not look like a token
+//                   ([A-Za-z0-9_-], 20 to 200 characters) exits 2 without printing it. A file readable by group
+//                   or others draws a warning. A service manager should use this, so the token never passes
+//                   through a shell, an argv or a unit file.
 //
 // Exit codes: 0 --once done, SIGINT/SIGTERM, or an --exec killed by a stop signal; 2 the token was refused (401); 3 the account is suspended
 // (402); 4 the parameters were refused (400), including a cursor ahead of the ledger (wrong server for
@@ -61,7 +73,7 @@ function parseArgs(argv) {
   const opts = { timeout: 60, state: ".llm-bus-waiter.cursor", tokenEnv: "LLM_BUS_TOKEN", once: false };
   const flags = { "--url": "url", "--projects": "projects", "--lanes": "lanes", "--assignees": "assignees",
     "--state": "state", "--timeout": "timeout", "--exec": "exec", "--token-env": "tokenEnv",
-    "--host": "host", "--status-file": "statusFile", "--lock": "lock", "--max-runs": "maxRuns", "--per": "per" };
+    "--host": "host", "--status-file": "statusFile", "--lock": "lock", "--max-runs": "maxRuns", "--per": "per", "--token-file": "tokenFile" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--once") opts.once = true;
@@ -149,35 +161,38 @@ function pidAlive(pid) {
   }
 }
 
-/** Takes the lock file with O_EXCL. Returns null when taken, else the live holder ({pid, by, ...}). A holder whose
- *  pid is dead is removed and the take retried once; a half-written file younger than 5s counts as held (its writer
- *  is between open and write). */
-function takeLock(file) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+/** Another LIVE claim in the lock directory, or null. Dead claims are deleted; a half-written one younger than 5s
+ *  counts as held (its writer is between open and write). Between two waiters the lower pid wins. */
+function otherClaim(dir, mine) {
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  for (const f of names) {
+    if (!f.endsWith(".json")) continue;
+    const file = path.join(dir, f);
+    if (file === mine) continue;
+    let held = null;
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const fd = fs.openSync(file, "wx");
-      fs.writeSync(fd, JSON.stringify({ pid: process.pid, by: "waiter", at: new Date().toISOString() }) + "\n");
-      fs.closeSync(fd);
-      return null;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-    }
-    let holder = null;
-    try {
-      holder = JSON.parse(fs.readFileSync(file, "utf8"));
+      held = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch {
       /* torn or unreadable */
     }
-    const pid = holder && Number(holder.pid);
+    const pid = held && Number(held.pid);
     if (Number.isInteger(pid) && pid > 0) {
-      if (pidAlive(pid)) return holder;
+      if (pid === process.pid) continue;
+      if (pidAlive(pid)) {
+        if (held.by === "waiter" && pid > process.pid) continue;
+        return held;
+      }
     } else {
       let young = false;
       try {
         young = Date.now() - fs.statSync(file).mtimeMs < 5000;
       } catch {
-        /* gone already: retry */
+        continue; // gone already
       }
       if (young) return { pid: 0, by: "unknown" };
     }
@@ -187,17 +202,67 @@ function takeLock(file) {
       /* someone else removed it */
     }
   }
-  return { pid: 0, by: "unknown" };
+  return null;
 }
 
-/** Removes the lock only if it still holds this process's pid. */
-function dropLock(file) {
+/** Writes the waiter's own claim, then looks at the others. Returns null when the waiter holds the lock, else the
+ *  live holder (its own claim withdrawn). Writing first closes the window where a session starts between "nobody
+ *  is here" and "now I run". */
+function takeLock(dir) {
   try {
-    const holder = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (holder && holder.pid === process.pid) fs.unlinkSync(file);
+    if (fs.statSync(dir).isFile()) {
+      // An older install used one lock file: it is a single claim.
+      let held = null;
+      try {
+        held = JSON.parse(fs.readFileSync(dir, "utf8"));
+      } catch {
+        /* unreadable */
+      }
+      const pid = held && Number(held.pid);
+      if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) return held;
+      fs.unlinkSync(dir);
+    }
   } catch {
-    /* already gone, or not ours */
+    /* no such path yet */
   }
+  fs.mkdirSync(dir, { recursive: true });
+  const mine = path.join(dir, `waiter-${process.pid}.json`);
+  fs.writeFileSync(mine, JSON.stringify({ pid: process.pid, by: "waiter", at: new Date().toISOString() }) + "\n");
+  const other = otherClaim(dir, mine);
+  if (other) {
+    dropLock(dir);
+    return other;
+  }
+  return null;
+}
+
+/** Withdraws this waiter's own claim (and nobody else's). */
+function dropLock(dir) {
+  try {
+    fs.unlinkSync(path.join(dir, `waiter-${process.pid}.json`));
+  } catch {
+    /* already gone */
+  }
+}
+
+/** The token from a file, read as data. Exits 2 (a refused token) when the file does not hold one. */
+function readTokenFile(file, tokenEnv) {
+  let raw = "";
+  try {
+    raw = fs.readFileSync(file, "utf8");
+    const mode = fs.statSync(file).mode;
+    if (mode & 0o077) log(`${file} is readable by group or others (mode ${(mode & 0o777).toString(8)}): run chmod 600 on it`);
+  } catch (e) {
+    log(`cannot read the token file ${JSON.stringify(file)}: ${e.code || e.message}`);
+    process.exit(2);
+  }
+  const line = raw.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#")) || "";
+  const value = line.startsWith(`${tokenEnv}=`) ? line.slice(tokenEnv.length + 1).trim() : line;
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(value)) {
+    log(`${JSON.stringify(file)} does not hold a token (expected one line: the token, or ${tokenEnv}=<token>). It is read as data and nothing from it was run or printed.`);
+    process.exit(2);
+  }
+  return value;
 }
 
 /** Exec start times (epoch ms) still inside the window, from the runs file. Unreadable = none. */
@@ -228,9 +293,9 @@ async function main() {
     process.stderr.write(src.slice(1, src.indexOf('"use strict";')).join("\n") + "\n");
     process.exit(opts.help ? 0 : 1);
   }
-  const token = process.env[opts.tokenEnv];
+  const token = process.env[opts.tokenEnv] || (opts.tokenFile ? readTokenFile(opts.tokenFile, opts.tokenEnv) : "");
   if (!token) {
-    log(`no token: set ${opts.tokenEnv}`);
+    log(`no token: set ${opts.tokenEnv}${opts.tokenFile ? "" : " or pass --token-file"}`);
     process.exit(1);
   }
   const execEnv = { ...process.env };
@@ -241,6 +306,7 @@ async function main() {
   const lockPath = opts.lock ? path.resolve(opts.lock) : "";
   let heldLock = false;
   let deferred = "";
+  let deferredLoggedAt = 0;
   let deferSecs = 1;
   let warnedOwn = false;
   // A stop must not leave this process's lock behind (a dead pid is also taken over, so this is tidiness).
@@ -381,14 +447,17 @@ async function main() {
       if (!why && opts.lock) {
         const holder = takeLock(lockPath);
         if (holder) {
-          why = `${opts.lock} is held by ${holder.by || "?"} pid ${holder.pid}`;
+          why = `${JSON.stringify(opts.lock)} has a live claim: ${JSON.stringify(holder.by ?? "?")} pid ${JSON.stringify(holder.pid)}`;
           deferSecs = Math.max(1, Math.min(opts.timeout, 60));
         } else {
           heldLock = true;
         }
       }
       if (why) {
-        if (why !== deferred) log(`deferring ${lines.length} row(s): ${why}`);
+        if (why !== deferred || Date.now() - deferredLoggedAt > 600000) {
+          log(`deferring ${lines.length} row(s): ${why}`);
+          deferredLoggedAt = Date.now();
+        }
         deferred = why;
         if (opts.once) process.exit(0);
         await sleep(deferSecs * 1000);

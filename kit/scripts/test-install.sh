@@ -68,6 +68,28 @@ R="$(newrepo b3)"
 check "b3: an unrelated user-level Stop hook does not skip ours" test "$(stop_entries "$R/.claude/settings.json")" = "1"
 rm "$HOME/.claude/settings.json"
 
+# (b4) An earlier run wired the project Stop hook; a user-level one is wired now: the project's is removed, other hooks stay.
+R="$(newrepo b4)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b4.out" 2>&1
+check "b4: with no user-level hook the project has one Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+node -e 'const f=process.argv[1];const c=JSON.parse(require("fs").readFileSync(f));c.hooks.Stop.push({hooks:[{type:"command",command:"node /other/tool/notify.js"}]});require("fs").writeFileSync(f,JSON.stringify(c,null,2))' "$R/.claude/settings.json"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+"$INSTALL" --target "$R" --keep-working --dry-run >"$TMP/b4d.out" 2>&1
+check "b4: a dry run says it would remove the earlier hook and changes nothing" bash -c 'grep -q "would: removed the Stop hook this kit wired" "$1" && [ "$(grep -c "keep-working/stop-hook.cjs" "$2")" = 1 ]' _ "$TMP/b4d.out" "$R/.claude/settings.json"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b4.out" 2>&1
+check "b4: the SKIPPED line is printed and the earlier kit hook is removed" grep -q "removed the Stop hook this kit wired" "$TMP/b4.out"
+check "b4: the kit's Stop hook is gone and the other tool's stays" bash -c '! grep -q "keep-working/stop-hook.cjs" "$1" && grep -q "/other/tool/notify.js" "$1"' _ "$R/.claude/settings.json"
+check "b4: the user-level file was not edited" grep -q "/somewhere/keep-working/stop-hook.cjs" "$HOME/.claude/settings.json"
+# --no-stop-hook removes it too.
+rm "$HOME/.claude/settings.json"
+R="$(newrepo b5)"
+"$INSTALL" --target "$R" --keep-working >/dev/null 2>&1
+"$INSTALL" --target "$R" --keep-working --no-stop-hook >"$TMP/b5.out" 2>&1
+check "b5: --no-stop-hook also removes an earlier kit Stop hook" bash -c '! grep -q "keep-working/stop-hook.cjs" "$1"' _ "$R/.claude/settings.json"
+check "b5: and a re-run says nothing to change" bash -c '"$1" --target "$2" --keep-working --no-stop-hook 2>&1 | grep -q "nothing to change"' _ "$INSTALL" "$R"
+
 # (c) --admin-local: standard block in CLAUDE.md, lead block in CLAUDE.local.md, which is git-ignored.
 R="$(newrepo c)"
 "$INSTALL" --target "$R" --admin-local >"$TMP/c.out" 2>&1

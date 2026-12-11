@@ -1,7 +1,9 @@
 # LLM Bus waiter as a systemd USER service. Render the @...@ placeholders (see README.md), then:
 #   cp llm-bus-waiter.service ~/.config/systemd/user/ && systemctl --user daemon-reload \
 #     && systemctl --user enable --now llm-bus-waiter
-# The token is NOT in this file: it comes from ~/.config/llm-bus/waiter.env (mode 600, see README.md).
+# The token is NOT in this file and never on a command line: the waiter reads it, as data, from the file named by
+# --token-file (~/.config/llm-bus/waiter.env, mode 600, see README.md). systemd expands $ and % in ExecStart, so the
+# rendered EXEC must contain neither (the README's render step refuses them).
 [Unit]
 Description=LLM Bus waiter for @AGENT@ (one agent session per batch of board changes)
 After=network-online.target
@@ -10,13 +12,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@REPO@
-EnvironmentFile=%h/.config/llm-bus/waiter.env
 Environment="PATH=@PATH@"
-ExecStart=/usr/bin/env node @REPO@/.llm-bus/kit/waiter/waiter.cjs --url https://mcp.llm-bus.com --assignees @AGENT@ --skip-own --batch --lock .llm-bus/session.lock --max-runs 6 --state .llm-bus/waiter.cursor --exec "@EXEC@"
+ExecStart=/usr/bin/env node @REPO@/.llm-bus/kit/waiter/waiter.cjs --url https://mcp.llm-bus.com --assignees @AGENT@ --skip-own --batch --lock .llm-bus/session.lock --max-runs 6 --token-file %h/.config/llm-bus/waiter.env --state .llm-bus/waiter.cursor --exec "@EXEC@"
 Restart=on-failure
 RestartSec=30
-# The waiter's permanent refusals (2 token refused, 3 suspended, 4 parameters refused, 5 wrong URL) never get
-# better by restarting.
+# The waiter's permanent refusals (2 token refused or unusable, 3 suspended, 4 parameters refused, 5 wrong URL) never
+# get better by restarting.
 RestartPreventExitStatus=2 3 4 5
 
 [Install]
