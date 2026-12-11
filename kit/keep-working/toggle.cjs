@@ -127,8 +127,9 @@ function stopCommands(j) {
 // the toggle can only arm a hook that reads the marker.
 function readsMarker(command) {
   const home = process.env.HOME || '';
-  for (const raw of command.split(/\s+/)) {
-    const tok = raw.replace(/^["']+|["']+$/g, '');
+  // Quote-aware (review round 7): a quoted path with a space is one token, not two.
+  for (const m of command.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g)) {
+    const tok = (m[1] || m[2] || m[3]).replace(/^["']+|["']+$/g, '');
     if (!/\.(cjs|mjs|js|sh|py|ts)$/.test(tok)) continue;
     const p = tok
       .replace(/^~(?=\/)/, home)

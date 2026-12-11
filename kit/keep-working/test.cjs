@@ -2549,5 +2549,30 @@ function runStatus(ctx, input, args) {
   assert('153c nothing unreadable and no hook: still says plainly that none reads it', lookalike.r.stdout.includes('STOP HOOK: no wired Stop hook reads') && !lookalike.r.stdout.includes('not confirmed'));
 }
 
+// ── Review round 7 - a quoted hook path with a space is one path ─────
+{
+  const userSettings = (cmd) => JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: cmd }] }] } });
+  const kitSource = fs.readFileSync(path.join(__dirname, 'stop-hook.cjs'), 'utf8');
+  const prep = (cmd, extraFiles) => {
+    const dir = tempProject(false);
+    const userCfg = path.join(dir, 'usercfg');
+    fs.mkdirSync(userCfg, { recursive: true });
+    fs.writeFileSync(path.join(userCfg, 'settings.json'), userSettings(cmd.replace(/@DIR@/g, dir)));
+    for (const [name, text] of Object.entries(extraFiles || {})) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), text);
+    }
+    return runToggle(dir, ['preflight'], { CLAUDE_CONFIG_DIR: userCfg });
+  };
+  const files = { 'My Tools/keep-working/stop-hook.cjs': kitSource };
+  const dq = prep('node "@DIR@/My Tools/keep-working/stop-hook.cjs" || true', files);
+  assert('154 a double-quoted kit hook path with a space reads keep-working.on: not named, no STOP HOOK line',
+    dq.status === 0 && dq.stdout.includes('PREFLIGHT:') && !dq.stdout.includes('does not read') && !dq.stdout.includes('STOP HOOK:'));
+  const sq = prep("node '@DIR@/My Tools/keep-working/stop-hook.cjs' || true", files);
+  assert('154b the same with single quotes', !sq.stdout.includes('does not read') && !sq.stdout.includes('STOP HOOK:'));
+  const missing = prep('node "@DIR@/My Tools/keep-working/stop-hook.cjs" || true');
+  assert('154c a spaced quoted path whose file is missing is still named', missing.stdout.includes('does not read keep-working.on') && missing.stdout.includes('STOP HOOK: no wired Stop hook reads'));
+}
+
 
 console.log('OK: ' + passed + ' cases');

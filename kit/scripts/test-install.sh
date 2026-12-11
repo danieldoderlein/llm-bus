@@ -90,6 +90,15 @@ JSON
 R="$(newrepo b6b)"
 "$INSTALL" --target "$R" --keep-working >"$TMP/b6b.out" 2>&1
 check "b6b: the kit's own quoted user-level hook still skips" bash -c 'grep -q "SKIPPED the Stop hook" "$1" && ! grep -q "WARNING" "$1"' _ "$TMP/b6b.out"
+# Review round 7: a quoted kit path with a space is one path, not two tokens: still the kit's own hook.
+mkdir -p "$HOME/My Tools/keep-working"
+cp "$KIT/keep-working/stop-hook.cjs" "$HOME/My Tools/keep-working/stop-hook.cjs"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node \"$HOME/My Tools/keep-working/stop-hook.cjs\" || true"}]}]}}
+JSON
+R="$(newrepo b6c)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b6c.out" 2>&1
+check "b6c: a quoted kit path with a space still skips (SKIPPED, no WARNING, no project Stop entry)" bash -c 'grep -q "SKIPPED the Stop hook" "$1" && ! grep -q "WARNING" "$1" && ! grep -qs "keep-working/stop-hook.cjs" "$2"' _ "$TMP/b6c.out" "$R/.claude/settings.json"
 rm "$HOME/.claude/settings.json"
 
 # (b4) An earlier run wired the project Stop hook; a user-level one is wired now: the project's is removed, other hooks stay.

@@ -409,9 +409,10 @@ const sources = [
 ];
 const unquote = (t) => t.replace(/^["']+|["']+$/g, "");
 const resolve = (t) => t.replace(/^~(?=\/)/, home).replace(/\$\{?HOME\}?/g, home).replace(/\$\{?CLAUDE_PROJECT_DIR\}?/g, root);
-const ours = (c) => c.split(/\s+/).some((t) => /(^|\/)keep-working\/stop-hook\.cjs$/.test(unquote(t)));
-const isKit = (c) => c.split(/\s+/).some((raw) => {
-  const t = unquote(raw);
+// Quote-aware: a quoted path with a space ("$HOME/My Tools/keep-working/stop-hook.cjs") is one token, not two.
+const tokens = (c) => Array.from(c.matchAll(/"([^"]+)"|'([^']+)'|(\S+)/g), (m) => unquote(m[1] || m[2] || m[3]));
+const ours = (c) => tokens(c).some((t) => /(^|\/)keep-working\/stop-hook\.cjs$/.test(t));
+const isKit = (c) => tokens(c).some((t) => {
   if (!/(^|\/)keep-working\/stop-hook\.cjs$/.test(t)) return false;
   try { return fs.readFileSync(resolve(t), "utf8").includes("keep-working.on"); } catch { return false; }
 });
