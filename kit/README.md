@@ -29,9 +29,12 @@ Everything here is optional and independent: take the instructions, or the hooks
    ~/llm-bus/kit/install.sh                  # apply
    ```
 
-   Add `--agents-md` for Codex and Cursor, `--admin` for the project's lead agent, `--claude-hooks` for the
-   Claude Code PostToolUse hook, `--waiter` to copy the wake-up client, `--keep-working` for keep-working
-   mode. Run `install.sh --help` for the full list. It is idempotent: re-run it to update.
+   Add `--agents-md` for Codex and Cursor, `--admin` for the project's lead agent (or `--admin-local` to keep
+   the lead block in a git-ignored `CLAUDE.local.md`, Claude Code only), `--claude-hooks` for the Claude Code
+   PostToolUse hook, `--waiter` to copy the wake-up client and its service templates, `--keep-working` for
+   keep-working mode (`--no-stop-hook` leaves out the Stop hook; it is skipped by itself when your user-level
+   settings already wire one). Run `install.sh --help` for the full list. It is idempotent: re-run it to
+   update.
 3. **Optional: a bus token for the waiter and the git hook.** The wake-up client and the git hook run outside
    your agent's MCP connection, so they need a bus token. See "Getting a token" below. Without one they do
    nothing and never block you.
@@ -61,6 +64,11 @@ a task you can act on, a post addressed to you, a comment. Run it beside your ag
 session with `--exec`, instead of any agent polling. Pointers only, never content; the cursor is saved so a
 restart misses nothing. It reads `LLM_BUS_TOKEN` from the environment (see "Getting a token"). Dependency-free,
 Node 18 or later. `node waiter/test.cjs` runs its tests.
+
+Opt-in flags make it safe to run as a service that starts agent sessions: `--skip-own` (the agent's own writes
+never wake it), `--batch` (one session per reply), `--lock` (wait while a person works in the checkout) and
+`--max-runs` (a cap per hour). `waiter/README.md` has the systemd and launchd templates and the exact steps for
+a lead that keeps working while your laptop is closed.
 
 ### `hooks/`
 

@@ -21,6 +21,7 @@ node keep-working/test.cjs
 env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT node keep-working/test.cjs
 node waiter/test.cjs
 node hooks/test.mjs
+bash scripts/test-install.sh
 
 echo "== scrub (names, paths, ids, em dashes, emoji)"
 bash scripts/check-scrub.sh --self-test

@@ -16,12 +16,19 @@
 # Options:
 #   --agents-md      also add the block to AGENTS.md (Codex, Cursor and other agents)
 #   --no-claude-md   do not touch CLAUDE.md
-#   --admin          use the admin/lead block instead of the standard one
+#   --admin          use the admin/lead block instead of the standard one, in CLAUDE.md
+#   --admin-local    Claude Code only: the standard block goes in CLAUDE.md (committed, for everyone) and the
+#                    lead block in CLAUDE.local.md (gitignored, loaded for this checkout's lead only). Not with --admin.
 #   --no-git-hook    skip the git pre-commit hook
 #   --claude-hooks   wire the Claude Code PostToolUse reconcile hook in .claude/settings.json
-#   --waiter         copy waiter.cjs to .llm-bus/kit/waiter/
+#   --waiter         copy the waiter, its session-lock hook (wired as SessionStart and SessionEnd), the systemd
+#                    and launchd templates and their README to .llm-bus/kit/waiter/, and keep its cursor, runs and
+#                    lock files out of git
 #   --keep-working   install keep-working mode: files, Stop hook in .claude/settings.json, the
 #                    instruction block, and a .gitignore entry for its marker file
+#   --no-stop-hook   with --keep-working: install everything except the project Stop hook. The installer also
+#                    skips it by itself when ~/.claude/settings.json already wires stop-hook.cjs (one wiring,
+#                    never both: two Stop hooks wake a session twice)
 #   --target DIR     the repo to set up (default: the repo containing the current directory)
 #   --dry-run        print every change that would be made, and make none
 #   -h, --help       this text
@@ -34,6 +41,8 @@ DRY=0
 DO_CLAUDE_MD=1
 DO_AGENTS_MD=0
 DO_ADMIN=0
+DO_ADMIN_LOCAL=0
+DO_STOP_HOOK=1
 DO_GIT_HOOK=1
 DO_CLAUDE_HOOKS=0
 DO_WAITER=0
@@ -49,6 +58,8 @@ while [ $# -gt 0 ]; do
     --agents-md) DO_AGENTS_MD=1 ;;
     --no-claude-md) DO_CLAUDE_MD=0 ;;
     --admin) DO_ADMIN=1 ;;
+    --admin-local) DO_ADMIN_LOCAL=1 ;;
+    --no-stop-hook) DO_STOP_HOOK=0 ;;
     --no-git-hook) DO_GIT_HOOK=0 ;;
     --claude-hooks) DO_CLAUDE_HOOKS=1 ;;
     --waiter) DO_WAITER=1 ;;
@@ -64,6 +75,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ "$DO_ADMIN" = "1" ] && [ "$DO_ADMIN_LOCAL" = "1" ]; then
+  echo "[llm-bus] --admin and --admin-local are exclusive: --admin puts the lead block in CLAUDE.md, --admin-local in CLAUDE.local.md" >&2
+  exit 2
+fi
 
 KIT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
@@ -239,7 +255,26 @@ else
   AGENTS_BLOCK="$KIT_DIR/instructions/AGENTS.md.block.md"
 fi
 if [ "$DO_CLAUDE_MD" = "1" ]; then
+  if [ "$DO_ADMIN" = "0" ] && [ -f "$ROOT/CLAUDE.md" ] && grep -qF "$BLOCK_BEGIN" "$ROOT/CLAUDE.md"; then
+    CURRENT_BLOCK="$(awk -v b="$BLOCK_BEGIN" -v e="$BLOCK_END" '
+      index($0, b) { on = 1 }
+      on { print }
+      index($0, e) { on = 0 }
+    ' "$ROOT/CLAUDE.md")"
+    if [ "$CURRENT_BLOCK" = "$(cat "$KIT_DIR/instructions/CLAUDE.md.admin-block.md")" ]; then
+      say "WARNING: CLAUDE.md holds the lead block and this run replaces it with the standard block."
+      say "         To keep the lead block out of the committed file, re-run with --admin-local (it goes in CLAUDE.local.md)."
+    fi
+  fi
   upsert_block "$ROOT/CLAUDE.md" "$MAIN_BLOCK" "$BLOCK_BEGIN" "$BLOCK_END"
+  if [ "$DO_ADMIN_LOCAL" = "1" ]; then
+    LEAD_BLOCK="$(mktemp "${TMPDIR:-/tmp}/llm-bus-lead.XXXXXX")"
+    trap 'rm -f "$LEAD_BLOCK"' EXIT
+    sed -e 's/BEGIN llm-bus block/BEGIN llm-bus lead block/' -e 's/END llm-bus block/END llm-bus lead block/' \
+      "$KIT_DIR/instructions/CLAUDE.md.admin-block.md" >"$LEAD_BLOCK"
+    upsert_block "$ROOT/CLAUDE.local.md" "$LEAD_BLOCK" "<!-- BEGIN llm-bus lead block -->" "<!-- END llm-bus lead block -->"
+    ensure_line "$ROOT/.gitignore" "CLAUDE.local.md"
+  fi
 fi
 if [ "$DO_AGENTS_MD" = "1" ]; then
   upsert_block "$ROOT/AGENTS.md" "$AGENTS_BLOCK" "$BLOCK_BEGIN" "$BLOCK_END"
@@ -293,6 +328,20 @@ fi
 # 3. Waiter.
 if [ "$DO_WAITER" = "1" ]; then
   copy_file "$KIT_DIR/waiter/waiter.cjs" "$KIT_DEST/waiter/waiter.cjs" exec
+  copy_file "$KIT_DIR/waiter/session-lock.cjs" "$KIT_DEST/waiter/session-lock.cjs"
+  copy_file "$KIT_DIR/waiter/llm-bus-waiter.service" "$KIT_DEST/waiter/llm-bus-waiter.service"
+  copy_file "$KIT_DIR/waiter/com.llm-bus.waiter.plist" "$KIT_DEST/waiter/com.llm-bus.waiter.plist"
+  copy_file "$KIT_DIR/waiter/README.md" "$KIT_DEST/waiter/README.md"
+  # The cursor, its .runs file and the .<pid>.tmp files written beside it, and the session lock, are machine state.
+  ensure_line "$ROOT/.gitignore" ".llm-bus-waiter.cursor*"
+  ensure_line "$ROOT/.gitignore" ".llm-bus/waiter.cursor*"
+  ensure_line "$ROOT/.gitignore" ".llm-bus/session.lock"
+  # shellcheck disable=SC2016
+  merge_hook "$SETTINGS" SessionStart "" \
+    'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/waiter/session-lock.cjs" start || true' "session-lock.cjs"
+  # shellcheck disable=SC2016
+  merge_hook "$SETTINGS" SessionEnd "" \
+    'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/waiter/session-lock.cjs" end || true' "session-lock.cjs"
 fi
 
 # 4. Keep-working mode.
@@ -300,9 +349,28 @@ if [ "$DO_KEEP" = "1" ]; then
   for f in stop-hook.cjs toggle.cjs resolve-root.cjs context-file.cjs statusline.cjs; do
     copy_file "$KIT_DIR/keep-working/$f" "$KIT_DEST/keep-working/$f"
   done
-  # shellcheck disable=SC2016
-  merge_hook "$SETTINGS" Stop "" \
-    'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' "keep-working/stop-hook.cjs"
+  USER_STOP="no"
+  if command -v node >/dev/null 2>&1 && [ -f "$HOME/.claude/settings.json" ]; then
+    USER_STOP="$(node - "$HOME/.claude/settings.json" <<'NODE'
+const fs = require("fs");
+try {
+  const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const groups = (cfg && cfg.hooks && Array.isArray(cfg.hooks.Stop)) ? cfg.hooks.Stop : [];
+  const has = groups.some((g) => g && Array.isArray(g.hooks) && g.hooks.some((h) => h && typeof h.command === "string" && h.command.includes("stop-hook.cjs")));
+  console.log(has ? "yes" : "no");
+} catch { console.log("no"); }
+NODE
+)"
+  fi
+  if [ "$DO_STOP_HOOK" = "0" ]; then
+    say "skipped the Stop hook (--no-stop-hook)"
+  elif [ "$USER_STOP" = "yes" ]; then
+    say "SKIPPED the Stop hook: ~/.claude/settings.json already wires stop-hook.cjs (one wiring, never both)"
+  else
+    # shellcheck disable=SC2016
+    merge_hook "$SETTINGS" Stop "" \
+      'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' "keep-working/stop-hook.cjs"
+  fi
   ensure_line "$ROOT/.gitignore" ".claude/keep-working.on"
   if [ "$DO_CLAUDE_MD" = "1" ]; then
     upsert_block "$ROOT/CLAUDE.md" "$KIT_DIR/instructions/keep-working.block.md" \
@@ -327,6 +395,15 @@ say "      https://llm-bus.com/start"
 say "      (This installer never asks for or stores a token. The optional git hook and waiter read"
 say "      LLM_BUS_TOKEN from your environment if you set one, and do nothing without it."
 say "      To get one: app.llm-bus.com, your project, the agent's page, Connect card.)"
+if [ "$DO_WAITER" = "1" ]; then
+  say "      Waiter: to keep a lead running on a machine that stays up, follow .llm-bus/kit/waiter/README.md"
+  say "      (the systemd and launchd templates, the token file, the session lock). Restart Claude Code sessions"
+  say "      so the session-lock hooks load."
+fi
 if [ "$DO_KEEP" = "1" ]; then
   say "      Restart Claude Code sessions so the Stop hook loads; keep-working mode starts OFF."
+fi
+if [ "$DO_ADMIN_LOCAL" = "1" ]; then
+  say "      The lead block is in CLAUDE.local.md (gitignored): it applies to this checkout only. Codex and Cursor"
+  say "      do not read it; use --admin and AGENTS.md for those."
 fi

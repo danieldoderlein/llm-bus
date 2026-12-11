@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Tests install.sh in throwaway repos with a throwaway HOME: it must never touch the real ~/.claude or any
+# repo of yours. Every assertion prints PASS or FAIL; one FAIL fails the script.
+# The check commands pass their scripts to bash -c in single quotes on purpose: $1, $2 are bash -c arguments.
+# shellcheck disable=SC2016
+set -euo pipefail
+KIT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+INSTALL="$KIT/install.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/llm-bus-install-test.XXXXXX")"
+MOCK_PID=""
+cleanup() { [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null || true; rm -rf "$TMP"; }
+trap cleanup EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME"
+FAILS=0
+ok() { printf 'PASS %s\n' "$1"; }
+bad() { printf 'FAIL %s\n' "$1" >&2; FAILS=$((FAILS + 1)); }
+check() { # check "name" command...
+  local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi
+}
+newrepo() {
+  local d="$TMP/$1"
+  mkdir -p "$d"
+  git -C "$d" init -q
+  git -C "$d" config user.email t@example.invalid
+  git -C "$d" config user.name test
+  echo "$d"
+}
+# stop_entries FILE: how many Stop hook commands the settings file holds.
+stop_entries() {
+  node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const g=(c.hooks&&c.hooks.Stop)||[];console.log(g.reduce((n,x)=>n+(x.hooks||[]).length,0))' "$1"
+}
+hook_cmds() { # hook_cmds FILE EVENT
+  node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const g=(c.hooks&&c.hooks[process.argv[2]])||[];console.log(g.flatMap((x)=>(x.hooks||[]).map((h)=>h.command)).join("\n"))' "$1" "$2"
+}
+
+# (a) --no-stop-hook: no Stop entry, but the files and the block are in.
+R="$(newrepo a)"
+"$INSTALL" --target "$R" --keep-working --no-stop-hook >"$TMP/a.out" 2>&1
+check "a: --no-stop-hook says it skipped the hook" grep -q "skipped the Stop hook (--no-stop-hook)" "$TMP/a.out"
+if [ -f "$R/.claude/settings.json" ]; then check "a: no Stop entry in the project settings" test "$(stop_entries "$R/.claude/settings.json")" = "0"; else ok "a: no project settings file at all"; fi
+check "a: the keep-working files are installed" test -f "$R/.llm-bus/kit/keep-working/stop-hook.cjs"
+check "a: the keep-working block is in CLAUDE.md" grep -qF "<!-- BEGIN llm-bus keep-working -->" "$R/CLAUDE.md"
+check "a: the marker is git-ignored" grep -qxF ".claude/keep-working.on" "$R/.gitignore"
+
+# (b) a user-level stop-hook.cjs: SKIPPED, and no project Stop entry.
+mkdir -p "$HOME/.claude"
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /somewhere/keep-working/stop-hook.cjs || true"}]}]}}
+JSON
+R="$(newrepo b)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b.out" 2>&1
+check "b: a wired user-level hook gives the SKIPPED line" grep -q "SKIPPED the Stop hook: ~/.claude/settings.json already wires stop-hook.cjs" "$TMP/b.out"
+if [ -f "$R/.claude/settings.json" ]; then check "b: no project Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "0"; else ok "b: no project settings file"; fi
+check "b: the real settings file was not edited" grep -q "/somewhere/keep-working/stop-hook.cjs" "$HOME/.claude/settings.json"
+# Control: without the user-level wiring the project gets exactly one Stop entry.
+rm "$HOME/.claude/settings.json"
+R="$(newrepo b2)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b2.out" 2>&1
+check "b2 (control): with no user-level hook the project gets one Stop entry" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+# Another tool's Stop hook in the user file does not trigger the skip.
+cat >"$HOME/.claude/settings.json" <<'JSON'
+{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"node /other/tool/notify.js"}]}]}}
+JSON
+R="$(newrepo b3)"
+"$INSTALL" --target "$R" --keep-working >"$TMP/b3.out" 2>&1
+check "b3: an unrelated user-level Stop hook does not skip ours" test "$(stop_entries "$R/.claude/settings.json")" = "1"
+rm "$HOME/.claude/settings.json"
+
+# (c) --admin-local: standard block in CLAUDE.md, lead block in CLAUDE.local.md, which is git-ignored.
+R="$(newrepo c)"
+"$INSTALL" --target "$R" --admin-local >"$TMP/c.out" 2>&1
+check "c: CLAUDE.md holds the standard block" grep -qF "<!-- BEGIN llm-bus block -->" "$R/CLAUDE.md"
+check "c: CLAUDE.md does not hold the lead block" test "$(grep -c "llm-bus lead block" "$R/CLAUDE.md")" = "0"
+check "c: CLAUDE.md is not the admin block" bash -c '! cmp -s <(sed -n "/BEGIN llm-bus block/,/END llm-bus block/p" "$1") "$2"' _ "$R/CLAUDE.md" "$KIT/instructions/CLAUDE.md.admin-block.md"
+check "c: CLAUDE.local.md holds the lead block" grep -qF "<!-- BEGIN llm-bus lead block -->" "$R/CLAUDE.local.md"
+check "c: the lead block is the admin text" grep -qF "$(sed -n '3p' "$KIT/instructions/CLAUDE.md.admin-block.md")" "$R/CLAUDE.local.md"
+check "c: .gitignore lists CLAUDE.local.md" grep -qxF "CLAUDE.local.md" "$R/.gitignore"
+check "c: git does not see CLAUDE.local.md" bash -c '! git -C "$1" status --porcelain -uall | grep -q "CLAUDE.local.md"' _ "$R"
+cp "$R/CLAUDE.local.md" "$TMP/local.before"
+# The round 3 regression: a second run WITHOUT the flag leaves CLAUDE.local.md byte-identical.
+"$INSTALL" --target "$R" >"$TMP/c2.out" 2>&1
+check "c: a re-run without --admin-local leaves CLAUDE.local.md byte-identical" cmp -s "$TMP/local.before" "$R/CLAUDE.local.md"
+"$INSTALL" --target "$R" --admin-local >"$TMP/c3.out" 2>&1
+check "c: a re-run with --admin-local leaves it byte-identical too" cmp -s "$TMP/local.before" "$R/CLAUDE.local.md"
+# --admin puts the lead block in CLAUDE.md; a later plain run warns that it replaces it.
+R2="$(newrepo c4)"
+"$INSTALL" --target "$R2" --admin >/dev/null 2>&1
+"$INSTALL" --target "$R2" >"$TMP/c4.out" 2>&1
+check "c: replacing a lead block in CLAUDE.md warns" grep -q "WARNING: CLAUDE.md holds the lead block" "$TMP/c4.out"
+check "c: and the warning names --admin-local" grep -q "re-run with --admin-local" "$TMP/c4.out"
+set +e
+"$INSTALL" --target "$R2" --admin --admin-local >/dev/null 2>&1
+RC=$?
+set -e
+check "c: --admin with --admin-local exits 2" test "$RC" = "2"
+
+# (d) --waiter: gitignore lines, hooks, files; a mock waiter run leaves no state file for git to see.
+R="$(newrepo d)"
+"$INSTALL" --target "$R" --waiter >"$TMP/d.out" 2>&1
+for f in waiter.cjs session-lock.cjs llm-bus-waiter.service com.llm-bus.waiter.plist README.md; do
+  check "d: .llm-bus/kit/waiter/$f is installed" test -f "$R/.llm-bus/kit/waiter/$f"
+done
+for line in ".llm-bus-waiter.cursor*" ".llm-bus/waiter.cursor*" ".llm-bus/session.lock"; do
+  check "d: .gitignore has $line" grep -qxF "$line" "$R/.gitignore"
+done
+hook_cmds "$R/.claude/settings.json" SessionStart >"$TMP/d.start"
+hook_cmds "$R/.claude/settings.json" SessionEnd >"$TMP/d.end"
+check "d: SessionStart is wired to session-lock.cjs start" grep -q 'session-lock.cjs" start' "$TMP/d.start"
+check "d: SessionEnd is wired to session-lock.cjs end" grep -q 'session-lock.cjs" end' "$TMP/d.end"
+git -C "$R" add -A >/dev/null 2>&1 && git -C "$R" commit -qm "kit" >/dev/null 2>&1 || true
+node -e '
+  const http = require("http");
+  const s = http.createServer((q, r) => { r.writeHead(200, { "content-type": "application/json" }); r.end(JSON.stringify({ work: true, cursor: 7, actor: "me/bot", changed: [{ project: "p", task_id: 1, actor: "pat" }], posts: [], truncated: false })); });
+  s.listen(0, "127.0.0.1", () => { require("fs").writeFileSync(process.argv[1], String(s.address().port)); });
+' "$TMP/mock.port" &
+MOCK_PID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/mock.port" ] && break; sleep 0.3; done
+PORT="$(cat "$TMP/mock.port")"
+(cd "$R" && LLM_BUS_TOKEN=x node .llm-bus/kit/waiter/waiter.cjs --url "http://127.0.0.1:$PORT" --once --timeout 1 --batch --lock .llm-bus/session.lock --max-runs 3 --state .llm-bus/waiter.cursor --exec true >/dev/null 2>&1)
+(cd "$R" && LLM_BUS_TOKEN=x node .llm-bus/kit/waiter/waiter.cjs --url "http://127.0.0.1:$PORT" --once --timeout 1 --exec true >/dev/null 2>&1)
+check "d: the waiter wrote its state (cursor and runs files exist)" test -f "$R/.llm-bus/waiter.cursor" -a -f "$R/.llm-bus/waiter.cursor.runs" -a -f "$R/.llm-bus-waiter.cursor"
+check "d: git status lists no cursor, runs, lock or tmp file" bash -c '! git -C "$1" status --porcelain -uall | grep -Eq "cursor|runs|lock|tmp"' _ "$R"
+# The control: without the gitignore lines those files WOULD show (a check that cannot fail is not a check).
+R3="$(newrepo d2)"
+(cd "$R3" && mkdir -p .llm-bus && LLM_BUS_TOKEN=x node "$KIT/waiter/waiter.cjs" --url "http://127.0.0.1:$PORT" --once --timeout 1 --state .llm-bus/waiter.cursor --exec true >/dev/null 2>&1)
+check "d2 (control): in a repo without the lines the cursor shows in git status" bash -c 'git -C "$1" status --porcelain -uall | grep -q "cursor"' _ "$R3"
+
+# (e) a re-run changes nothing.
+R="$(newrepo e)"
+"$INSTALL" --target "$R" --agents-md --claude-hooks --waiter --keep-working --admin-local >/dev/null 2>&1
+"$INSTALL" --target "$R" --agents-md --claude-hooks --waiter --keep-working --admin-local >"$TMP/e.out" 2>&1
+check "e: a re-run prints nothing to change" grep -q "nothing to change" "$TMP/e.out"
+
+if [ "$FAILS" -gt 0 ]; then
+  printf '%s assertion(s) failed\n' "$FAILS" >&2
+  exit 1
+fi
+echo "install tests: all passed"

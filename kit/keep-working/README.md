@@ -45,7 +45,10 @@ To wire it once per machine instead, so it reaches every repo, point a user-leve
 ```
 
 The `|| true` keeps a machine without `node` fail-open. Use one of the two wirings, not both: two Stop
-hooks would each wake the session. Restart sessions after changing hooks; they load at session start.
+hooks would each wake the session. `install.sh` helps: it skips the project Stop hook by itself when
+`~/.claude/settings.json` already wires a `stop-hook.cjs` (it prints a SKIPPED line and still installs the
+files, the block and the `.gitignore` entry), and `--no-stop-hook` skips it on request. Restart sessions after
+changing hooks; they load at session start.
 
 ## Each run
 
