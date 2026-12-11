@@ -62,6 +62,8 @@ the follow-ups, end. Everything in it is optional and independent. See [kit/READ
   records, migrations) against the bus's claim ledger, so two agents never pick the same number.
 - `keep-working/` - keep-working mode: a Stop hook that wakes a session while its board has work it can
   take, then lets it rest.
+- `genesis/` - the Genesis Protocol (Claude Code, Antigravity, Commercialization) and its upgrade prompts: the
+  way of working the kit's instructions assume.
 
 The kit is MIT licensed (see [kit/LICENSE](kit/LICENSE)).
 

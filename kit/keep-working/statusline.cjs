@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // keep-working status-line helper: records this session's context use for the Stop hook's wind-down.
 //
-//   node statusline.cjs                     prints "ctx 63%"
-//   node statusline.cjs -- <command> [args]  runs <command> on the same input and prints
+//   node tools/keep-working/statusline.cjs                     prints "ctx 63%"
+//   node tools/keep-working/statusline.cjs -- <command> [args]  runs <command> on the same input and prints
 //                                                           ITS output instead, so an existing status
 //                                                           line keeps working unchanged. No shell: a
 //                                                           pipeline or `~` needs `-- sh -c '...'`
@@ -92,7 +92,7 @@ function main() {
 }
 
 // exitCode, not process.exit(): exit() can cut off stdout still draining into a pipe (a wrapped line over
-// 64 KiB was truncated on macOS). Nothing here holds the process open.
+// 64 KiB was truncated on macOS, gatekeeper finding on 1.9.0). Nothing here holds the process open.
 process.exitCode = 0;
 try {
   main();

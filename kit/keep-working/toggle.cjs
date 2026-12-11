@@ -1,27 +1,29 @@
 #!/usr/bin/env node
 // keep-working toggle:
-//   node toggle.cjs on [N] | off | status | preflight | version   [--repo <path>]
+//   node tools/keep-working/toggle.cjs on [N] | off | status | preflight | version   [--repo <path>]
 //
-// WHICH REPO: the one this SESSION was launched from - the directory the Stop hook reads - never the
-// shell's cwd, which persists between Bash calls and moves with every `cd`. Resolving by cwd would let
-// `off` remove nothing, print "off", and leave the session being woken. The resolution lives in
-// resolve-root.cjs, shared with the hook. Every command prints the repo it acted on and where that answer
-// came from; a command that cannot tell REFUSES and changes nothing. `off` and `status` also list repos
-// armed elsewhere on the machine, never touching them.
+// WHICH REPO: the one this SESSION was launched from - the directory the Stop hook
+// reads - never the shell's cwd, which persists between Bash calls and moves with every `cd`. Until
+// 1.7.0 it was the cwd, and "keep-working mode off" could remove nothing, print "off", and leave the session
+// being woken. The resolution lives in resolve-root.cjs, shared with the hook. Every command prints the
+// repo it acted on and where that answer came from; a command that cannot tell REFUSES and changes
+// nothing. `off` and `status` also list repos armed elsewhere on the machine, never touching them.
 //
-// The marker file (.claude/keep-working.on) is LOCAL-ONLY (gitignored). Committing it would switch every
-// clone into keep-working mode.
+// The marker file is LOCAL-ONLY (gitignored). Committing it would switch every clone into keep-working mode.
 //
-// `on` runs the PREFLIGHT: the marker decides whether the session continues; the session's permission
-// mode decides whether it can act once it does.
+// MIGRATION: the marker used to be `.claude/auto-mode.on`. `on` writes the new name and removes the
+// old; `off` removes BOTH, because a stale legacy marker would keep the hook armed after the operator
+// said stop - the one failure here worse than not working at all.
 //
-// `on` ENDS WITH "NEXT": the hook wakes only from a whats_new reading taken in the current turn, after its
-// last board change. The turn that says "keep-working mode on" usually holds none, so the first stop would
-// be allowed and the mode would sit armed and never start. The agent is told to take a reading now.
+// `on` runs the PREFLIGHT: the marker decides whether the session continues; the session's
+// permission mode decides whether it can act once it does.
 //
-// Preflight also names a settings file whose `mcp_tool` whats_new Stop hook has no `input.project`: on a
-// key that reaches several projects that reading is the default project's board, not this repo's. A line,
-// never a verdict change.
+// `on` ENDS WITH "NEXT": guard 2 wakes only from a whats_new reading taken in the current turn,
+// after its last board change. The turn that says "keep-working mode on" usually holds none, so the first stop
+// was allowed and keep-working mode sat armed and never started - an operator leaving for the night saw nothing.
+//
+// 1.13.0: preflight also names a settings file whose `mcp_tool` whats_new Stop hook has no `input.project` - on a key
+// that reaches several projects that reading is the default project's board, not this repo's. A line, never a verdict change.
 //
 // EXIT CODES: 0 done, 1 usage, 2 refused or not changed. `status` and `preflight` are reads: exit 0.
 
@@ -54,6 +56,7 @@ const cmd = args[0] || 'status';
 let resolved = null;
 let root = null;
 let marker = null;
+let legacy = null;
 
 function rm(p) {
   try {
@@ -67,14 +70,18 @@ function rm(p) {
 
 // PREFLIGHT. READ-ONLY, ALWAYS EXIT 0, NEVER THROWS.
 //
-// An `ask` permission rule blocks in every permission mode, including `auto` and `bypassPermissions`, even
-// with a broad `Bash(*)` allow present. So an ask rule anywhere in the merged settings is a freeze source
-// for an unattended run, and the mode picker cannot save it. This reports them, with the file each one
-// lives in, because "somewhere in your settings" is not something an operator at 23:00 can act on.
+// Measured 2026-09-08 on build 2.1.236: an `ask` rule blocks in every permission mode, including
+// `auto` and `bypassPermissions`, even with a broad `Bash(*)` allow present. So an ask rule anywhere
+// in the merged settings is a freeze source for an unattended run, and the mode picker cannot save it.
+// This reports them, with the file each one lives in, because "somewhere in your settings" is not
+// something an operator at 23:00 can act on.
 //
 // IT DOES NOT SET THE MODE, AND NO TOOL HERE EVER WILL. A project-level `defaultMode:
-// "bypassPermissions"` may not take effect, and an agent granting itself bypass is the one thing a
-// permission boundary exists to prevent. The tool reports; the human picks the mode.
+// "bypassPermissions"` does not take effect, and
+// writing one at user scope is still refused: an agent granting itself bypass is the CLAUDE.md section 01
+// authority axis. The tool
+// reports; the human picks the mode. Recorded as a rejected alternative in so it does not
+// get re-proposed every six weeks.
 //
 // EXIT 0 EVEN ON FREEZE RISK, deliberately. A read-only reporter that exits nonzero collects `|| true`
 // wrappers, and then it reports to nobody. The verdict is a line on stdout; the tests assert on it.
@@ -83,9 +90,7 @@ function settingsSources() {
   const cfg = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
   const managed =
     process.env.KEEP_WORKING_SETTINGS_MANAGED ||
-    (process.platform === 'darwin'
-      ? '/Library/Application Support/ClaudeCode/managed-settings.json'
-      : '/etc/claude-code/managed-settings.json');
+    '/Library/Application Support/ClaudeCode/managed-settings.json';
   return [
     ['managed', managed],
     ['user', path.join(cfg, 'settings.json')],
@@ -94,12 +99,13 @@ function settingsSources() {
   ];
 }
 
-// It is NOT only unparseable JSON that gets discarded. A file that is perfectly valid JSON with an
-// INVALID VALUE on a KNOWN key - `defaultMode: "notARealMode"` - is discarded WHOLE, silently: the deny
-// rules vanish, the hooks in that file never fire, and the session falls back to the inherited mode. A
-// reporter that parsed the JSON successfully and printed "ok" would be reporting a deny floor that is not
-// in effect. So the mode value is validated against the known set, and an unrecognised one makes the
-// whole source unreadable rather than healthy.
+//'s sharper edge, re-found by adversarial review 2026-09-08: it is NOT only unparseable
+// JSON that gets discarded. A file that is perfectly valid JSON with an INVALID VALUE on a KNOWN key -
+// `defaultMode: "notARealMode"` - is discarded WHOLE, silently, rc=0, empty stderr: the deny rules
+// vanish, the hooks in that file never fire, and the session falls back to the inherited mode. A
+// reporter that parsed the JSON successfully and printed "ok" would be reporting a deny floor that is
+// not in effect. So the mode value is validated against the known set, and an unrecognised one makes
+// the whole source unreadable rather than healthy.
 const KNOWN_MODES = ['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'];
 
 function readSettings(file) {
@@ -139,8 +145,8 @@ function readSettings(file) {
       deny: Array.isArray(perms.deny) ? perms.deny : [],
     };
   } catch {
-    // The harness discards a whole file it cannot parse, silently, so a setup can lose its entire deny
-    // floor and look configured. That is worth a line of its own.
+    //: the harness discards a whole file it cannot parse, silently. A machine can therefore
+    // lose its entire deny floor and look configured. That is worth a line of its own.
     return { state: 'unparseable' };
   }
 }
@@ -148,9 +154,10 @@ function readSettings(file) {
 function preflight() {
   const freeze = [];
   let denyTotal = 0;
-  // Any source this tool could not fully read makes the verdict UNKNOWN rather than CLEAR: an unparseable
-  // file is discarded ENTIRELY and silently by the harness, which is precisely the state where the deny
-  // floor is gone too - so a green all-clear there is the most dangerous line the tool could print.
+  // Any source this tool could not fully read makes the verdict UNKNOWN rather than CLEAR. Decision
+  // 025: an unparseable file is discarded ENTIRELY and silently by the harness, which is precisely the
+  // state where the deny floor is gone too - so a green all-clear there is the most dangerous line the
+  // tool could print.
   let unreadable = 0;
   console.log('--- keep-working preflight (read-only) ---');
   for (const [label, file] of settingsSources()) {
@@ -165,7 +172,8 @@ function preflight() {
       continue;
     }
     if (r.state === 'unresolved') {
-      // An unresolved repo is simply unread - and unread is never CLEAR.
+      // Before 1.7.0 these two rows read the DRIFTED cwd's settings, so `on` could report another repo's
+      // ask list as this one's. Now an unresolved repo is simply unread - and unread is never CLEAR.
       unreadable++;
       console.log('  ' + label + ': UNKNOWN - the repo could not be resolved, so its settings were not read');
       continue;
@@ -203,13 +211,13 @@ function preflight() {
 
   if (freeze.length) {
     console.log('');
-    console.log('FREEZE SOURCES (an ask rule blocks in EVERY mode):');
+    console.log('FREEZE SOURCES (an ask rule blocks in EVERY mode - measured 2026-09-08):');
     for (const [rule, file] of freeze) console.log('  ' + rule + '   <- ' + file);
     console.log('');
     console.log(
       '  Each one stops an unattended session on a question nobody is there to answer, and the\n' +
         '  session then looks exactly like an agent still working. Convert each to a `deny` to keep\n' +
-        '  the protection without the question: deny binds under bypassPermissions, and a\n' +
+        '  the protection without the question: deny binds under bypassPermissions (measured), and a\n' +
         '  denial is a routing event - the agent files a task and takes the next item.'
     );
   }
@@ -238,7 +246,7 @@ const SOURCE_LABEL = {
 };
 
 function usage() {
-  console.error('usage: node toggle.cjs on [max-continuations] | off | status | preflight | version  [--repo <path>]');
+  console.error('usage: node tools/keep-working/toggle.cjs on [max-continuations] | off | status | preflight | version  [--repo <path>]');
   process.exit(1);
 }
 
@@ -247,19 +255,20 @@ function resolveForCommand() {
   if (resolved.root) {
     root = resolved.root;
     marker = path.join(root, '.claude', 'keep-working.on');
+    legacy = path.join(root, '.claude', 'auto-mode.on');
   }
 }
 
 function refuse(verb) {
-  console.error('keep-working: NOT CHANGED - `' + verb + '` refused: ' + resolved.reason + '.');
+  console.error('keep-working mode: NOT CHANGED - `' + verb + '` refused: ' + resolved.reason + '.');
   if (resolved.kind === 'unresolved') {
     console.error(
       "  The shell's cwd is deliberately NOT a fallback: it persists between Bash calls and moves with every cd,\n" +
-        '  which is how `off` could remove nothing and the session keep waking.\n' +
-        '  Agent: tell the operator. Re-run with --repo <the directory this session was launched from> only once the operator confirms it.'
+        '  which is how `off` once removed nothing and the session kept waking.\n' +
+        '  AGENT: tell HUMAN. Re-run with --repo <the directory this session was launched from> only once HUMAN confirms it.'
     );
   } else if (resolved.kind === 'mismatch') {
-    console.error('  A session toggles only its own repo. Another repo is disarmed by the operator, from that repo.');
+    console.error('  AGENT: a session toggles only its own repo. Another repo is disarmed by HUMAN, from that repo.');
   } else if (resolved.kind === 'no-repo') {
     console.error('  Run it from inside the repo, or pass --repo <path>.');
   }
@@ -289,9 +298,8 @@ function stamp(d) {
 }
 
 // Other repos with a marker, from session history. Printed after the primary action, and never fatal:
-// the listing is a courtesy to the operator's global intent ("keep-working mode off" usually means
-// everywhere), not part of the command. No line here contains "keep-working: ", so nothing can mistake
-// one for a verdict.
+// the listing is a courtesy to the operator's global intent ("keep-working mode off" usually means everywhere),
+// not part of the command. No line here contains "keep-working mode: ", so nothing can mistake one for a verdict.
 function printElsewhere() {
   let others;
   try {
@@ -304,19 +312,22 @@ function printElsewhere() {
     console.log('  armed elsewhere on this machine: none known to session history');
     return;
   }
-  console.log('  armed elsewhere on this machine - NOT changed here; the operator disarms each from its own repo:');
+  console.log('  armed elsewhere on this machine - NOT changed here; HUMAN disarms each from its own repo:');
   for (const o of others) {
-    console.log('    ' + o.root + '  ' + limitOf(o.marker) + '  armed since ' + stamp(o.since));
+    console.log(
+      '    ' + o.root + '  ' + limitOf(o.marker) + '  armed since ' + stamp(o.since) +
+        (o.marker.endsWith('auto-mode.on') ? '  [legacy marker name]' : '')
+    );
   }
 }
 
 function main() {
   if (badFlag) {
-    console.error('keep-working: unknown flag ' + badFlag);
+    console.error('keep-working mode: unknown flag ' + badFlag);
     usage();
   }
   if (repoArg === '') {
-    console.error('keep-working: --repo needs a path');
+    console.error('keep-working mode: --repo needs a path');
     usage();
   }
   if (cmd === 'version') {
@@ -331,12 +342,13 @@ function main() {
   if (cmd === 'on') {
     if (!root) refuse('on');
     // `on [N]`: how many times the hook may wake the agent per operator message. A bare `on` writes 25,
-    // because "keep working" should mean a session that keeps working; only a hand-touched, unparseable
-    // marker falls back to the hook's conservative 1. An explicit limit that is not a whole number of 1 or
-    // more is a usage error, so `on 0` never means the opposite of what it says.
+    // because "go into keep-working mode" should mean a session that keeps working; only a hand-touched,
+    // unparseable marker falls back to the hook's conservative 1.
+    // An explicit limit that is not a whole number of 1 or more is a usage error. It used to fall back to
+    // 25 without a word, so `on 0` meant the opposite of what it said.
     const DEFAULT_LIMIT = 25;
     if (args[1] !== undefined && !/^[1-9][0-9]*$/.test(args[1])) {
-      console.error('keep-working: NOT CHANGED - the limit must be a whole number of 1 or more, got "' + args[1] + '"');
+      console.error('keep-working mode: NOT CHANGED - the limit must be a whole number of 1 or more, got "' + args[1] + '"');
       process.exit(1);
     }
     const limit = args[1] === undefined ? DEFAULT_LIMIT : parseInt(args[1], 10);
@@ -349,42 +361,46 @@ function main() {
       back = '(unreadable)';
     }
     if (back !== String(limit)) {
-      console.error('keep-working: NOT CHANGED - wrote ' + marker + ' but read back "' + back + '"');
+      console.error('keep-working mode: NOT CHANGED - wrote ' + marker + ' but read back "' + back + '"');
       process.exit(2);
     }
-    console.log('keep-working: on at ' + root + '  limit=' + limit);
+    const migrated = rm(legacy);
+    console.log('keep-working mode: on at ' + root + '  limit=' + limit + (migrated ? '  [migrated from auto-mode.on]' : ''));
     console.log(rootLine());
     preflight();
     console.log('');
     console.log('NEXT, this turn: call whats_new (project:"<your bus project slug>", claims:false) and take the next item. The hook wakes this session only from a');
-    console.log("whats_new reading taken since the operator's last message, and a task_* or read_posts call after it spends");
+    console.log("whats_new reading taken since HUMAN's last message, and a task_* or read_posts call after it spends");
     console.log('that reading - so make whats_new the LAST bus call of every turn.');
   } else if (cmd === 'off') {
     if (!root) refuse('off');
-    const had = [marker].filter((p) => fs.existsSync(p));
+    const had = [marker, legacy].filter((p) => fs.existsSync(p));
     for (const p of had) rm(p);
     // Checked on disk, not inferred from rm(): a marker that survives - permissions, a race - must never
-    // be reported as off.
-    const still = [marker].filter((p) => fs.existsSync(p));
+    // be reported as off. That silent "off" is the exact failure this version exists to end.
+    const still = [marker, legacy].filter((p) => fs.existsSync(p));
     if (still.length) {
-      console.error('keep-working: STILL ON at ' + root + ' - could not remove ' + still.join(' and '));
+      console.error('keep-working mode: STILL ON at ' + root + ' - could not remove ' + still.join(' and '));
       console.error(rootLine());
       process.exit(2);
     }
     console.log(
       had.length
-        ? 'keep-working: off at ' + root + ' - removed ' + had.map((p) => path.relative(root, p)).join(' and ')
-        : 'keep-working: off at ' + root + ' - nothing was armed here'
+        ? 'keep-working mode: off at ' + root + ' - removed ' + had.map((p) => path.relative(root, p)).join(' and ')
+        : 'keep-working mode: off at ' + root + ' - nothing was armed here'
     );
     console.log(rootLine());
     printElsewhere();
   } else if (cmd === 'status') {
     if (!root) {
-      console.log('keep-working: UNKNOWN - ' + resolved.reason);
+      console.log('keep-working mode: UNKNOWN - ' + resolved.reason);
       return;
     }
-    const isOn = fs.existsSync(marker);
-    console.log('keep-working: ' + (isOn ? 'on' : 'off') + ' at ' + root + (isOn ? '  ' + limitOf(marker) : ''));
+    const onNew = fs.existsSync(marker);
+    const onOld = fs.existsSync(legacy);
+    const state = onNew || onOld ? 'on' : 'off';
+    const which = onOld && !onNew ? '  [legacy marker - run `on` to migrate]' : '';
+    console.log('keep-working mode: ' + state + ' at ' + root + (onNew ? '  ' + limitOf(marker) : '') + which);
     console.log(rootLine());
     printElsewhere();
   } else {
@@ -396,6 +412,6 @@ function main() {
 try {
   main();
 } catch (e) {
-  console.error('keep-working: NOT CHANGED - internal error: ' + (e && e.message ? e.message : String(e)));
+  console.error('keep-working mode: NOT CHANGED - internal error: ' + (e && e.message ? e.message : String(e)));
   process.exit(2);
 }

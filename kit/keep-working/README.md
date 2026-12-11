@@ -77,9 +77,11 @@ land mid-work. Three guards:
    whatever the board says. Background notifications, compaction summaries and the hook's own wake text do
    not count as you speaking.
 2. **The board check.** A real `whats_new` reading from the current turn, never an inference. The board has
-   work when there is a startable task (to do and not blocked; in progress does not count), an unread post
-   addressed to the agent, or unassigned work that has appeared since the previous reading. A reading spent
-   by a later `task_*` or `read_posts` call in the same turn counts as no reading. A wake the session
+   work when there is a startable task (to do, and not blocked, planned for a later date, or in progress), an
+   unread post addressed to the agent, or unassigned work that has appeared since the previous reading.
+   "Blocked" is read as a status or as a flag with a blocking dependency, so both shapes of the bus's task
+   record count the same. A reading spent by a later `task_*` or `read_posts` call in the same turn counts as
+   no reading. Readings are compared only with earlier readings of the same project. A wake the session
    declined (it only re-read the board) is not repeated on an unchanged board, and three wakes in a row with
    nothing new end the streak.
 3. **The work test.** The turn used tools.

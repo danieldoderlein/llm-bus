@@ -8,8 +8,8 @@
 // <dir> is KEEP_WORKING_CONTEXT_DIR, else <CLAUDE_CONFIG_DIR or ~/.claude>/keep-working/context. One directory
 // per machine, one file per session, so two sessions in the same repo never read each other's number.
 //
-// The field the file records is the status-line input's `context_window.used_percentage`. The
-// status-line payload carries `context_window` built from the
+// The field the file records is the status-line input's `context_window.used_percentage`. Verified in
+// the installed binary: the status-line payload carries `context_window` built from the
 // current usage, `{ total_input_tokens, total_output_tokens, context_window_size, current_usage,
 // used_percentage, remaining_percentage }`, where used_percentage is an integer clamped to 0..100, or
 // null before the first response. `rate_limits.*.used_percentage` is a different number (plan usage),

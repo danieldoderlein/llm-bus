@@ -70,6 +70,13 @@ down, or no token is set, they warn and proceed. `claude-posttooluse.mjs` runs t
 Claude Code writes a file. Configure the governed globs in `llm-bus.config.json`. `LLM_BUS_OVERRIDE=1 git
 commit` always proceeds and logs it. `node hooks/test.mjs` runs their tests.
 
+### `genesis/`
+
+The Genesis Protocol: the prompts that set a project up with the plan, the locked architecture, the decision
+records, the review roles and the verification loop that the "work the bus" instructions assume. Claude Code
+v1.15 with its upgrade prompt, Antigravity v4.5 and Commercialization v0.9. See
+[genesis/README.md](genesis/README.md).
+
 ### `keep-working/`
 
 Keep-working mode: say "keep-working mode on", leave, and a Claude Code Stop hook wakes the session whenever
@@ -120,7 +127,7 @@ scripts/verify.sh      # syntax checks, shellcheck, and all test suites
 ## The way of working behind it
 
 The practices this kit encodes grow out of a broader way of running autonomous coding work:
-[Genesis protocol](https://github.com/danieldoderlein/genesis-protocol).
+[Genesis protocol](genesis/README.md).
 
 ## License
 

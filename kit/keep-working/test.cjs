@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test suite for the keep-working Stop hook and toggle.
+// Test suite for the keep-working Stop hook + toggle.
 // Zero dependencies. Exit 0 with "OK: <n> cases" or exit 1 naming the failure.
 // Every case runs against a fresh temp CLAUDE_PROJECT_DIR; the repo's own
 // .claude/ state is never read.
@@ -17,9 +17,10 @@ let passed = 0;
 // The suite runs from a fresh temp directory, never from the repo it lives in. When the defect class under
 // test is "acts on the wrong directory", the harness's own cwd is part of the blast radius: a toggle
 // regression toward cwd-resolution would otherwise arm whatever repo ran the tests - and the tool's own working
-// tree is the live install.
+// tree is the fleet's live install.
 // Every temp dir the suite (and the children it spawns) makes nests under one root, removed on exit, pass or
-// fail: os.tmpdir() reads TMPDIR at call time, so repointing it is the whole mechanism.
+// fail: os.tmpdir() reads TMPDIR at call time, so repointing it is the whole mechanism (: ~357 dirs a
+// run were left behind).
 const SUITE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-suite-'));
 process.env.TMPDIR = SUITE_ROOT;
 process.on('exit', () => {
@@ -32,11 +33,11 @@ process.on('exit', () => {
 });
 process.chdir(SUITE_ROOT);
 
-function tempProject(markerOn) {
+function tempProject(markerOn, legacy) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-test-'));
   if (markerOn) {
     fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(dir, '.claude', 'keep-working.on'), 'on\n');
+    fs.writeFileSync(path.join(dir, '.claude', legacy ? 'auto-mode.on' : 'keep-working.on'), 'on\n');
   }
   return dir;
 }
@@ -56,7 +57,7 @@ function runHook(dir, stdinValue) {
 }
 
 // Every session variable the harness might have handed the process running this suite, removed, plus a
-// private config dir - so no case can resolve to the session that happens to be running the tests.
+// private config dir - so no case can resolve to the real session that happens to be running the tests.
 function isolatedEnv(extra) {
   const env = Object.assign({}, process.env);
   for (const k of ['CLAUDE_PROJECT_DIR', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION',
@@ -95,7 +96,7 @@ const assistantTool = () => ({
 });
 
 // The companion `mcp_tool` Stop hook's whats_new result, as the harness records it. Verified against a
-// recorded transcript before this shape was relied on.
+// real transcript before this shape was relied on.
 const busReading = (openTasks, unread, unassigned) => ({
   type: 'attachment',
   attachment: {
@@ -228,14 +229,14 @@ const busWork = () => busReading(1, 0, 0);
   const on = spawnSync('node', [TOGGLE, 'on'], { encoding: 'utf8', env: env, cwd: dir });
   assert('9a toggle on: marker created', on.status === 0 && fs.existsSync(marker));
   const st = spawnSync('node', [TOGGLE, 'status'], { encoding: 'utf8', env: env, cwd: dir });
-  assert('9b toggle status: reports on', st.status === 0 && st.stdout.includes('keep-working: on'));
+  assert('9b toggle status: reports on', st.status === 0 && st.stdout.includes('keep-working mode: on'));
   const off = spawnSync('node', [TOGGLE, 'off'], { encoding: 'utf8', env: env, cwd: dir });
   assert('9c toggle off: marker removed', off.status === 0 && !fs.existsSync(marker));
   const bad = spawnSync('node', [TOGGLE, 'sideways'], { encoding: 'utf8', env: env, cwd: dir });
   assert('9d toggle unknown arg: usage + exit 1', bad.status === 1);
 }
 
-// -- Guard 2: the board check ------------------------------------
+// ── Guard 2: the board check (2026-08-31) ────────────────────────────────────
 // This guard exists because the work test (guard 3) is a PROXY: it reads "this turn used tools" as
 // "this turn was work", so a conversational turn answered with tool calls scored as work and the hook
 // woke the agent to discover an empty board. A full context load to find nothing, charged to whoever
@@ -280,11 +281,39 @@ const busWork = () => busReading(1, 0, 0);
   assert('13 unrelated hook stdout ignored, real reading still used', r.status === 0 && r.stdout.includes('block'));
 }
 
-// -- The build-floor fallback ------------------------------------
+// ── The rename migration (2026-08-31) ────────────────────────────────────────
+// Dropping the old marker name outright would have switched the tool silently OFF on every machine still
+// holding one - which reads exactly like a quiet board.
+
+// 14. A machine that never migrated still works off the legacy marker.
+{
+  const dir = tempProject(true, true); // legacy .claude/auto-mode.on
+  const t = writeTranscript(dir, [human('do it'), assistantTool(), busWork()]);
+  const r = runHook(dir, JSON.stringify({ stop_hook_active: false, transcript_path: t }));
+  assert('14 legacy auto-mode.on marker still honoured', r.status === 0 && r.stdout.includes('block'));
+}
+
+// 15. `on` migrates a legacy machine; `off` clears BOTH names, because a stale legacy marker would leave
+// the hook armed after the operator said stop - the one failure worse than not working.
+{
+  const dir = tempProject(true, true);
+  const env = isolatedEnv({ CLAUDE_PROJECT_DIR: dir });
+  const legacy = path.join(dir, '.claude', 'auto-mode.on');
+  const marker = path.join(dir, '.claude', 'keep-working.on');
+  const st = spawnSync('node', [TOGGLE, 'status'], { encoding: 'utf8', env: env, cwd: dir });
+  assert('15a status sees a legacy-only machine as on', st.stdout.includes('keep-working mode: on') && st.stdout.includes('legacy'));
+  spawnSync('node', [TOGGLE, 'on'], { encoding: 'utf8', env: env, cwd: dir });
+  assert('15b on: migrates to the new marker', fs.existsSync(marker) && !fs.existsSync(legacy));
+  fs.writeFileSync(legacy, 'stale\n');
+  spawnSync('node', [TOGGLE, 'off'], { encoding: 'utf8', env: env, cwd: dir });
+  assert('15c off: clears BOTH markers', !fs.existsSync(marker) && !fs.existsSync(legacy));
+}
+
+// ── The build-floor fallback (2026-09-01) ────────────────────────────────────
 // `mcp_tool` is a documented hook type that older builds do not have, and an unknown hook type voids
-// the ENTIRE settings file rather than degrading. A setup on such a build would read null forever, and a
+// the ENTIRE settings file rather than degrading. A machine on such a build would read null forever, and a
 // guard that always answers "no reading" is not conservative, it is absent. So the agent's OWN
-// whats_new result - which the loop already requires it to fetch - is accepted as a reading.
+// whats_new result - which section 13's loop already requires it to fetch - is accepted as a reading.
 
 // The agent's own whats_new tool result, in both shapes the harness records content in.
 const busToolResult = (payload, asString) => ({
@@ -387,18 +416,25 @@ const digest = (openTasks, unread, unassigned) => ({
   assert('21b a board emptied by the end of the turn: allowed', r2.status === 0 && r2.stdout.trim() === '');
 }
 
-// -- The hook's own voice, and the bounded brake ------
+// -- The hook's own voice, and the bounded brake (2026-09-01, a production machine) ------
 // The block reason comes back as a type:"user" record with STRING content - identical in shape to a
 // message from the operator. Unhandled, the hook mistakes itself for the human and every turn
 // boundary computed from that is wrong.
 const REASON_HEAD =
   'Keep-working mode is on, and your board has work for you (a startable task or an unread post) - that was ' +
   'checked before you were woken, so do not ';
+// The wake text of 1.9.0 and before, still recognised as the hook's voice.
+const LEGACY_REASON_HEAD =
+  'Keep-working mode is on, and your board is NOT empty - that was checked before you were woken, so do not ';
+// The wake text of 1.9.1, still recognised as the hook's voice.
+const LEGACY_REASON_HEAD_191 =
+  'Keep-working mode is on, and your board has startable work - that was checked before you were woken, so do not ';
 const injected = () => ({ type: 'user', message: { role: 'user', content: REASON_HEAD + 'treat this as a nudge.' } });
 
 // 22. The injected reason must NOT count as a human message. With it miscounted as the human, the
 // board reading below it falls outside the turn and the hook goes quiet on a board that has work.
-//
+// (1.8.0: the brake now also applies to a stop that is not a continuation, so the limit is raised to 2
+// here to keep this case about the turn boundary rather than the brake.)
 {
   const dir = tempProject(true);
   fs.writeFileSync(path.join(dir, '.claude', 'keep-working.on'), '2\n');
@@ -443,11 +479,12 @@ const injected = () => ({ type: 'user', message: { role: 'user', content: REASON
 }
 
 
-// -- a blocked task is not work ------------------------------------------------------------
+// ─── Bus: a blocked task is not work ──────────────────────────────────────────────────
 //
-// The wake-up says the board has work; the closing rule says to stop when nothing is left to take and
-// never to invent work to stay awake. On a fully blocked plate both would fire at once, so a blocked task
-// does not count as work.
+// The hook's wake-up says the board is not empty; its closing line says "Stop when the board is
+// genuinely empty ... Do not invent work to stay awake." On a fully blocked plate both fired at
+// once, so an agent obeying the wake-up literally was pushed toward the one thing the same text
+// forbids. Ruled by the operator on, option 1.
 
 // 26. A plate of ONLY blocked tasks is not work: the session may idle.
 {
@@ -469,8 +506,8 @@ const injected = () => ({ type: 'user', message: { role: 'user', content: REASON
 }
 
 // 28. in_progress is NOT work: someone is already on it,
-//     usually a background helper whose completion wakes the session anyway. Counting it
-//     would wake the session over and over for work already under way.
+//     usually a background helper whose completion wakes the session anyway. Until 1.8.2 this case
+//     asserted the opposite, and one machine measured 15-20 empty wakes in a row from it.
 {
   const dir = tempProject(true);
   const reading = busReadingWithStatuses(['blocked', 'in_progress', 'in_progress'], 0, 0);
@@ -536,7 +573,7 @@ const injected = () => ({ type: 'user', message: { role: 'user', content: REASON
   assert('31 task with no status field: still counts as work', r.status === 0 && r.stdout.includes('block'));
 }
 
-// -- guard-2 diagnostics (KEEP_WORKING_DEBUG) --------------------------------
+// ── 1.4.0: guard-2 diagnostics (KEEP_WORKING_DEBUG) ──────────────────────────────
 //
 // The defect these exist for could not be reproduced from outside the hook: it woke a session whose
 // board was measurably empty, and re-running it minutes later against the SAME transcript declined
@@ -657,7 +694,7 @@ const workingTurn = (mode) => {
   );
 }
 
-// 38. `auto` is a mode some operators pick for unattended runs
+// 38. `auto` is the mode v1.9 recommended for unattended machines and the one the operator had selected
 //     when the night run died. It must warn, and it must name the mode - "some mode" is unactionable.
 {
   const r = workingTurn('auto');
@@ -765,8 +802,8 @@ function withProjectSettings(json) {
   );
 }
 
-// 45. The harness discards an unparseable settings file ENTIRELY and silently, so
-//     a setup can lose its whole deny floor and still look configured. The reporter must say so, and
+// 45.'s scar: the harness discards an unparseable settings file ENTIRELY and silently, so
+//     a machine can lose its whole deny floor and still look configured. The reporter must say so, and
 //     must not crash while doing it.
 {
   const dir = withProjectSettings('{ this is not json ');
@@ -800,7 +837,7 @@ function withProjectSettings(json) {
 
 // 45d. Valid JSON, invalid VALUE on a known key. The harness discards the whole file silently - deny
 //      rules and hooks included - so a reporter that says "ok" here is reporting a floor that is not in
-//      effect.
+//      effect. Found by adversarial review 2026-09-08, not by the suite.
 {
   const dir = withProjectSettings(JSON.stringify({ permissions: { defaultMode: 'notARealMode', deny: ['Bash(rm:*)'] } }));
   const r = runToggle(dir, ['preflight']);
@@ -810,7 +847,7 @@ function withProjectSettings(json) {
   );
 }
 
-// 45e. ...and a KNOWN mode must not trip it, or every healthy setup reports UNKNOWN forever.
+// 45e. ...and a KNOWN mode must not trip it, or every healthy machine reports UNKNOWN forever.
 {
   const dir = withProjectSettings(JSON.stringify({ permissions: { defaultMode: 'bypassPermissions', ask: [], deny: [] } }));
   const r = runToggle(dir, ['preflight']);
@@ -833,8 +870,8 @@ function withProjectSettings(json) {
   );
 }
 
-// 47. The preflight NEVER writes. An agent that could set its own permission mode would be granting itself
-//     authority; this pins that the tool only ever reads.
+// 47. The preflight NEVER writes. An agent that could set its own permission mode is the section 01
+//     authority axis; this pins that the tool only ever reads.
 {
   const dir = withProjectSettings(JSON.stringify({ permissions: { ask: ['Bash(touch:*)'] } }));
   const before = fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8');
@@ -846,19 +883,20 @@ function withProjectSettings(json) {
   );
 }
 
-// 48. The version the checks against.
+// 48. The version the fleet checks against.
 {
   const r = spawnSync('node', [HOOK, '--version'], { encoding: 'utf8' });
-  assert;
+  assert('48 the hook reports 1.14.2', r.status === 0 && r.stdout.trim() === '1.14.2');
 }
 
-// -- Guard 2 staleness ----------------------------------------
-// A reading taken BEFORE the board was worked describes a board that no longer exists. A hook that
-// decides from such a reading wakes the agent on nothing.
+// ── Guard 2 staleness ────────────────────────────────────────
+// A reading taken BEFORE the board was worked describes a board that no longer exists. Measured on
+// a real production session: the two fires that woke the agent on nothing had read digests 221 and 88
+// records old, and the 221 case had eleven board-mutating bus calls after it.
 //
 // These cases pin the three things that could each break it silently:
 //   49 - a mutation after the reading suppresses the wake (the fix itself)
-//   50 - a NON-mutating bus call does NOT suppress (the over-suppression that would make a setup
+//   50 - a NON-mutating bus call does NOT suppress (the over-suppression that would make a machine
 //        go quiet, which is the failure mode worth fearing more than the spurious wake)
 //   51 - the suppression applies to a companion-hook attachment too, not only the agent's own
 //        digest; a stale attachment is stale on identical evidence
@@ -926,13 +964,13 @@ const busToolUse = (name) => ({
 
 // ---------------------------------------------------------------------------
 // WHICH REPO. The toggle acts on the directory the SESSION was launched from - the one
-// the hook reads - never the shell's cwd. CLAUDE_PROJECT_DIR is set for hooks and
+// the hook reads - never the shell's cwd. Measured 2026-09-11: CLAUDE_PROJECT_DIR is set for hooks and
 // UNSET in the agent's Bash tool; CLAUDE_CODE_SESSION_ID is set there; the transcript's FIRST cwd is the
 // launch dir and later ones follow every cd.
 // ---------------------------------------------------------------------------
 
 // A config dir holding ONE session transcript whose first cwd is launchDir, then records whose cwd has
-// drifted - the shape a recorded transcript has after the agent runs `cd`.
+// drifted - the shape a real transcript has after the agent runs `cd`.
 function fakeSession(launchDir, driftDirs) {
   const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-cfg-'));
   const sid = 'e2e00000-' + String(passed).padStart(4, '0') + '-4000-8000-' + String(Date.now()).slice(-12).padStart(12, '0');
@@ -967,7 +1005,7 @@ function toggleAt(cwd, env, args) {
 }
 
 // A DIFFERENT git repo, armed unless told otherwise: the reported case, where the shell's cwd had drifted
-// into another repo (its tools/keep-working/ directory) whose own marker was armed.
+// into another repo (the shared install's tools/keep-working/) whose own marker was armed.
 function decoyRepo(armed) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-decoy-'));
   fs.mkdirSync(path.join(d, '.git'));
@@ -980,7 +1018,7 @@ function decoyRepo(armed) {
 }
 const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'));
 
-// 53. REGRESSION CASE. The shell sits in another repo's tools/keep-working/. `on` and `off`
+// 53. REGRESSION CASE, REPRODUCED AND FIXED. The shell sits in another repo's tools/keep-working/. `on` and `off`
 //     must act on the session's repo, and the other repo's marker must survive both. A resolver using the
 //     cwd, the git root of the cwd, or the LAST transcript cwd fails this case - each for its own reason.
 {
@@ -991,12 +1029,12 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   const on = toggleAt(drifted, env, ['on']);
   assert(
     '53a `on` from a cwd drifted into ANOTHER repo arms the session repo, not that one',
-    on.status === 0 && armedAt(proj) && on.stdout.includes('keep-working: on at ' + proj),
+    on.status === 0 && armedAt(proj) && on.stdout.includes('keep-working mode: on at ' + proj),
   );
   const off = toggleAt(drifted, env, ['off']);
   assert(
     '53b `off` from the same drifted cwd disarms the session repo and leaves the other armed',
-    off.status === 0 && !armedAt(proj) && armedAt(decoy) && off.stdout.includes('keep-working: off at ' + proj + ' - removed'),
+    off.status === 0 && !armedAt(proj) && armedAt(decoy) && off.stdout.includes('keep-working mode: off at ' + proj + ' - removed'),
   );
 }
 
@@ -1006,7 +1044,7 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   const r = toggleAt(proj, sessionEnv(fakeSession(proj)), ['off']);
   assert(
     '54 `off` with nothing armed says so, and never claims a removal',
-    r.status === 0 && r.stdout.includes('keep-working: off at ' + proj + ' - nothing was armed here') && !r.stdout.includes(' - removed'),
+    r.status === 0 && r.stdout.includes('keep-working mode: off at ' + proj + ' - nothing was armed here') && !r.stdout.includes(' - removed'),
   );
 }
 
@@ -1030,7 +1068,7 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   assert('56 a session signal without a session id refuses rather than falling back to the git root', r.status === 2 && !armedAt(decoy));
 }
 
-// 57. --repo is not a way to reach another repo: that would be "off --all", one repo at a time.
+// 57. --repo is not a way to reach another machine: that would be "off --all", one repo at a time.
 {
   const proj = tempProject(false);
   const other = decoyRepo(false);
@@ -1051,7 +1089,7 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   assert('58 with the session root unresolvable, an explicit --repo is accepted', r.status === 0 && armedAt(target));
 }
 
-// 59. A human at a terminal. A session launched from repo/apps/web keeps its marker THERE, so
+// 59. A human at a terminal. Probe M2: a session launched from repo/apps/web keeps its marker THERE, so
 //     the git root alone would arm the wrong directory. Narrowed to the known launch dir inside it.
 {
   const repo = decoyRepo(false);
@@ -1120,13 +1158,13 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
       lines[0].includes('limit=7') &&
       tail.some((l) => l.includes(decoy) && l.includes('limit=25')) &&
       !tail.some((l) => l.includes(proj)) &&
-      !tail.some((l) => l.includes('keep-working: ')) &&
+      !tail.some((l) => l.includes('keep-working mode: ')) &&
       armedAt(decoy),
   );
 }
 
-// 64. A subagent starts wherever the parent's shell stood when it was spawned: subagent
-//     transcripts can have a first cwd that is NOT the launch dir. The
+// 64. A subagent starts wherever the parent's shell stood when it was spawned: 142 real subagent
+//     transcripts on the machine that measured this had a first cwd that was NOT the launch dir. The
 //     resolver reads only <projects>/*/<session-id>.jsonl, the parent's main transcript.
 {
   const proj = tempProject(false);
@@ -1142,7 +1180,7 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   assert('64 a subagent transcript is never read as the session root', r.status === 0 && armedAt(proj) && !armedAt(decoy));
 }
 
-// 65. An unresolved repo means its settings are unread - never CLEAR.
+// 65. Before 1.7.0 the preflight read the DRIFTED repo's settings. Unresolved now means unread - never CLEAR.
 {
   const env = isolatedEnv({ CLAUDE_CODE_SESSION_ID: 'e2e00000-0065-4000-8000-000000000065', CLAUDECODE: '1' });
   const r = toggleAt(os.tmpdir(), env, ['preflight']);
@@ -1152,7 +1190,7 @@ const armedAt = (d) => fs.existsSync(path.join(d, '.claude', 'keep-working.on'))
   );
 }
 
-// 66. /tmp and /private/tmp are one place on macOS: a symlinked spelling is the same repo, not another repo.
+// 66. /tmp and /private/tmp are one place on macOS: a symlinked spelling is the same repo, not another machine.
 {
   const proj = tempProject(false);
   const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'keep-working-link-')), 'proj');
@@ -1172,7 +1210,7 @@ if (!(process.getuid && process.getuid() === 0)) {
   fs.chmodSync(path.join(proj, '.claude'), 0o700);
   assert(
     '67 a marker that survives `off` is reported STILL ON with exit 2',
-    r.status === 2 && r.stderr.includes('STILL ON') && !r.stdout.includes('keep-working: off'),
+    r.status === 2 && r.stderr.includes('STILL ON') && !r.stdout.includes('keep-working mode: off'),
   );
 }
 
@@ -1195,7 +1233,7 @@ const stopInput = (t) => JSON.stringify({ stop_hook_active: false, transcript_pa
   assert('68 without CLAUDE_PROJECT_DIR the hook resolves its repo from the transcript', r.status === 0 && r.stdout.includes('block'));
 }
 
-// 69. With CLAUDE_PROJECT_DIR set - on every build tried - it alone decides.
+// 69. With CLAUDE_PROJECT_DIR set - every build measured - it alone decides, exactly as in 1.6.0.
 {
   const armed = tempProject(true);
   const unarmed = tempProject(false);
@@ -1208,7 +1246,7 @@ const stopInput = (t) => JSON.stringify({ stop_hook_active: false, transcript_pa
   assert('69 CLAUDE_PROJECT_DIR, when set, decides alone', r.status === 0 && r.stdout === '');
 }
 
-// 70. ...and NEVER the process cwd, which follows the shell's cd .
+// 70. ...and NEVER the process cwd, which follows the shell's cd (probe M3).
 {
   const unarmed = tempProject(false);
   const decoy = decoyRepo();
@@ -1376,8 +1414,8 @@ function rawSession(lines) {
 }
 
 // ---------------------------------------------------------------------------
-// WHO SPOKE AND NEW WORK ONLY. Shapes as recorded by a build
-// that writes `version` on records.
+// 1.8.0 - WHO SPOKE AND NEW WORK ONLY. Shapes measured on a real session whose
+// build writes `version` on records: 375 wakes in about two hours against a marker limit of 25.
 // ---------------------------------------------------------------------------
 
 // A finished background task or a Monitor event, exactly as that build records it.
@@ -1398,7 +1436,7 @@ const humanOrigin = (text) => ({ type: 'user', origin: { kind: 'human' }, prompt
 const withLimit = (dir, n) => fs.writeFileSync(path.join(dir, '.claude', 'keep-working.on'), n + '\n');
 
 // 80a. THE 375-WAKE LOOP. Three injections since the operator spoke, a notification between each, limit
-//      3: the brake must stop it. If each notification reset the count to 0 this would block.
+//      3: the brake must stop it. Before 1.8.0 each notification reset the count to 0 and this blocked.
 {
   const dir = tempProject(true);
   withLimit(dir, 3);
@@ -1524,7 +1562,7 @@ const withLimit = (dir, n) => fs.writeFileSync(path.join(dir, '.claude', 'keep-w
 }
 
 // ---------------------------------------------------------------------------
-// Edge cases: compaction summaries, explicit human origin, baselines voided by board changes.
+// 1.8.1 - gatekeeper findings on 1.8.0, each verified against ~300 real transcripts.
 // ---------------------------------------------------------------------------
 
 // A compaction, as the harness records it: a compact_boundary system record, then the summary as a
@@ -1590,7 +1628,7 @@ const compactSummary = () => ({
   assert('87d a claim issued in parallel with the previous whats_new voids the baseline', r.status === 0 && r.stdout.includes('block'));
 }
 
-// 87e. task_ship can only raise open_unassigned (by unblocking a dependent),
+// 87e. task_ship can only raise open_unassigned,
 //      so it keeps the baseline: a standing backlog is not woken on every turn that ships a task.
 {
   const dir = tempProject(true);
@@ -1638,7 +1676,7 @@ const compactSummary = () => ({
   assert('88b origin.kind "human" with a fingerprinted text block is still the operator', r.status === 0 && r.stdout.includes('block'));
 }
 
-// -- the context wind-down -------------------------------------------------------
+// ── 1.9.0 - the context wind-down (locked design "Item 3", 2026-10-08) ──────────────────────────
 // Off by default; on with KEEP_WORKING_WINDDOWN. The status line writes context use to a per-session file
 // (statusline.cjs); the hook reads it at turn end. Every case uses a private context dir.
 const STATUSLINE = path.join(__dirname, 'statusline.cjs');
@@ -1737,8 +1775,8 @@ for (const [pct, expect] of [[59, 'plain'], [60, 'finish'], [69, 'finish'], [70,
   assert('94 ...also on a fresh stop', r2.status === 0 && r2.stdout.trim() === '');
 }
 
-// 94b. A ceremony from an EARLIER operator message does not count: the operator spoke since (a
-//      new task notice, say), so a session still over the line is told again.
+// 94b. A ceremony from an EARLIER operator message does not count: the operator spoke since (the
+//      dispatcher's "new task N", say), so a session still over the line is told again.
 {
   const dir = tempProject(true);
   const ctx = ctxDir();
@@ -1776,7 +1814,7 @@ for (const [pct, expect] of [[59, 'plain'], [60, 'finish'], [69, 'finish'], [70,
 
 // 94e. OFF MEANS IDENTICAL, EVEN FOR A QUOTE. An operator message (no
 //      origin field) quoting the ceremony sentence, wind-down off: it is still the operator, so the turn
-//      after it is conversational and the stop is allowed, exactly as with the feature absent. Read as the hook's voice,
+//      after it is conversational and the stop is allowed, exactly as on 1.8.2. Read as the hook's voice,
 //      the earlier working turn would count and the session would be woken.
 {
   const dir = tempProject(true);
@@ -1916,7 +1954,8 @@ function runStatus(ctx, input, args) {
   const r1 = runStatus(ctx, { session_id: SID, context_window: { used_percentage: null } });
   const r2 = runStatus(ctx, 'not json');
   // The unsafe id is tried against a context dir NESTED in a fresh parent, so a write that escapes it
-  // ('../x.json') lands where the assertion looks.
+  // ('../x.json') lands where the assertion looks (gatekeeper finding on 1.9.0: listing the context dir
+  // alone passed with the id check removed).
   const nested = path.join(ctxDir(), 'context');
   const r3 = runStatus(nested, { session_id: '../x', context_window: { used_percentage: 50 } });
   assert('101 null percentage prints ctx -', r1.status === 0 && r1.stdout.trim() === 'ctx -');
@@ -1938,11 +1977,44 @@ function runStatus(ctx, input, args) {
   assert('102 wrap still records', fs.existsSync(path.join(ctx, SID + '.json')));
 }
 
-// 105. Guard 2 also wakes on unread posts alone, where "has startable work" would be false. A wake whose
-//      only trigger is unread posts must mention an unread post and not claim startable work.
+// 103. THE WAKE TEXT CHANGED, THE OLD ONE IS STILL THE HOOK'S VOICE. A session
+//      that spans the upgrade has 1.9.0's wakes ("is NOT empty") in its transcript. Limit 3, three old
+//      wakes since the operator spoke: the brake must allow the stop. Read as the operator, the last old
+//      wake would restart the count at 0 and this would block. The same three in the new text, as a
+//      control, and the new text no longer says "NOT empty".
 {
+  const legacyInjected = () => ({ type: 'user', message: { role: 'user', content: LEGACY_REASON_HEAD + 'treat this as a nudge.' } });
   const dir = tempProject(true);
   withLimit(dir, 3);
+  const old3 = writeTranscript(dir, [human('do it'), assistantTool(), legacyInjected(), legacyInjected(), legacyInjected(), assistantTool(), busWork()]);
+  const r = runHook(dir, JSON.stringify({ stop_hook_active: true, transcript_path: old3 }));
+  assert('103a three 1.9.0 wakes reach limit 3: allowed', r.status === 0 && r.stdout.trim() === '');
+  const new3 = writeTranscript(dir, [human('do it'), assistantTool(), injected(), injected(), injected(), assistantTool(), busWork()]);
+  const r2 = runHook(dir, JSON.stringify({ stop_hook_active: true, transcript_path: new3 }));
+  assert('103b control: three current wakes reach limit 3: allowed', r2.status === 0 && r2.stdout.trim() === '');
+  const one = writeTranscript(dir, [human('do it'), busWork(), assistantTool()]);
+  const r3 = runHook(dir, JSON.stringify({ stop_hook_active: false, transcript_path: one }));
+  let reason = '';
+  try {
+    reason = JSON.parse(r3.stdout).reason;
+  } catch {
+    reason = '';
+  }
+  assert('103c the wake text no longer says "NOT empty"', reason.startsWith(REASON_HEAD) && !reason.includes('NOT empty'));
+}
+
+// 105. The 1.9.1 text is legacy too, and the new one is true for mail. Guard 2
+//      also wakes on unread posts alone, where "has startable work" was false. Limit 3, three 1.9.1
+//      wakes since the operator spoke: the brake must allow the stop, as in 103a. Then a wake whose only
+//      trigger is unread posts must mention an unread post and not claim startable work.
+//      (104 is taken by the status-line pipe-buffer case.)
+{
+  const injected191 = () => ({ type: 'user', message: { role: 'user', content: LEGACY_REASON_HEAD_191 + 'treat this as a nudge.' } });
+  const dir = tempProject(true);
+  withLimit(dir, 3);
+  const old3 = writeTranscript(dir, [human('do it'), assistantTool(), injected191(), injected191(), injected191(), assistantTool(), busWork()]);
+  const r = runHook(dir, JSON.stringify({ stop_hook_active: true, transcript_path: old3 }));
+  assert('105a three 1.9.1 wakes reach limit 3: allowed', r.status === 0 && r.stdout.trim() === '');
   const mail = writeTranscript(dir, [human('do it'), assistantTool(), busReading(0, 2, 0)]);
   const r2 = runHook(dir, JSON.stringify({ stop_hook_active: false, transcript_path: mail }));
   let reason = '';
@@ -1956,8 +2028,8 @@ function runStatus(ctx, input, args) {
   assert('105c the next items begin with an unread post', reason.includes('next actionable item: an unread post'));
 }
 
-// 106. open_unassigned counts
-//      only startable tasks, so task_depend and task_block can lower it. The failure:
+// 106. Since open_unassigned counts
+//      only startable tasks, so task_depend and task_block can lower it. The failure llm-bus reported:
 //      the reading is 30, this agent depends an unassigned task (29), someone files a new one (30);
 //      "30 then 30" must not read as no new work. A lowering call voids the baseline, so the session
 //      wakes. task_answer lowers it too (answering an unassigned decision still to do takes it out of the
@@ -1997,7 +2069,7 @@ function runStatus(ctx, input, args) {
   assert('106e the claude.ai connector name for task_depend voids the baseline too', r5.status === 0 && r5.stdout.includes('block'));
 }
 
-// -- one repo, two letter-cases ------------------------------------------------
+// ── 1.10.0 - one repo, two letter-cases ──────────────────────────
 // Two machines' home directories can differ only in letter-case on case-insensitive APFS, so one
 // repo can reach the resolver spelled two ways. Runs only where the temp volume proves case-insensitive;
 // on a case-sensitive volume the two spellings are two directories and there is nothing to assert.
@@ -2028,9 +2100,9 @@ function runStatus(ctx, input, args) {
   }
 }
 
-// -- a declined wake is not sent again on an unchanged board ------
+// ── 1.11.0 - a declined wake is not sent again on an unchanged board ──────
 // A lead holds todo task 7 on purpose while its helper runs (8 is in_progress). It reads the board,
-// says "nothing for me" and stops; without this rule the hook woke it again every turn, for the whole budget.
+// says "nothing for me" and stops; until 1.11.0 the hook woke it again every turn, for the whole budget.
 // Cases 108-130 (107 is the resolve-root case above).
 {
   const D = (tasks, unread, unassigned) => ({
@@ -2045,7 +2117,7 @@ function runStatus(ctx, input, args) {
   withLimit(dir, 100);
   const run = (records) => stopHook(writeTranscript(dir, records), dir);
   const first = [human('continue'), wn(), busToolResult(D(held)), injectedMeta()];
-  // What the harness records for a delivery that arrives while a turn runs .
+  // What the harness records for a delivery that arrives while a turn runs.
   const queued = (commandMode, kind) => ({ type: 'attachment', attachment: { type: 'queued_command', commandMode: commandMode, origin: { kind: kind }, prompt: 'x' } });
   const peerMsg = () => ({ type: 'user', origin: { kind: 'peer' }, message: { role: 'user', content: 'a peer says hello' } });
   const noteNoOrigin = () => ({ type: 'user', message: { role: 'user', content: '<task-notification>\n<task-id>b9</task-id>\n</task-notification>' } });
@@ -2054,7 +2126,7 @@ function runStatus(ctx, input, args) {
     quiet(run([...first, wn(), busToolResult(D(held)), assistantText()])));
   assert('108b a woken turn that read nothing at all is not woken again either',
     quiet(run([...first, assistantText()])));
-  // Woken by a post, the lead reads it, re-reads the board and stops.
+  // Measured on a live machine 2026-11-07: woken by a post, the lead reads it, re-reads the board and stops.
   const byPost = [human('continue'), wn(), busToolResult(D(held, 1)), injectedMeta()];
   assert('108c a woken turn that only read the post that woke it is not woken again',
     quiet(run([...byPost, busToolUse('mcp__llm-bus__read_posts'), busToolResult(D(held, 0)), wn(), busToolResult(D(held, 0)), assistantText()])));
@@ -2121,8 +2193,9 @@ function runStatus(ctx, input, args) {
   }
 }
 
-// -- the wake streak cap -----------------------------------------------------------
-// A lead waiting on helpers polls with Bash, so the read-only rule never declines its wake. After STREAK_CAP (3) wakes in a row with nothing new, the 4th is not sent, whatever tools the turns ran.
+// ── 1.12.0 - the wake streak cap ──────────────────────────────────────
+// A lead waiting on helpers polls with Bash, so 1.11.0's read-only rule never declines its wake: 55 wakes in 9 minutes (a live machine,
+// 2026-11-07). After STREAK_CAP (3) wakes in a row with nothing new, the 4th is not sent, whatever tools the turns ran.
 // Cases 127-133.
 {
   const D = (tasks, unread, unassigned) => ({
@@ -2173,8 +2246,8 @@ function runStatus(ctx, input, args) {
   assert('131h a delivery in the middle: 2 wakes, a notification, 2 more wakes: still sent (2 since the reset)', blocked(run([...base(), ...turns(2), taskNotification(), ...turns(2)])));
   assert('131i ...and 3 since the reset is the cap again', quiet(run([...base(), ...turns(2), taskNotification(), ...turns(3)])));
 
-  // the read-only rule is untouched: it still cuts read-only turns after the first wake
-  assert('132 the read-only rule stays: a woken turn that only re-read the board is declined after ONE wake', quiet(run([...base(), injectedMeta(), wn(), busToolResult(D(board)), assistantText()])));
+  // the read-only rule of 1.11.0 is untouched: it still cuts read-only turns after the first wake
+  assert('132 1.11.0 stays: a woken turn that only re-read the board is declined after ONE wake', quiet(run([...base(), injectedMeta(), wn(), busToolResult(D(board)), assistantText()])));
 
   // a wake with no digest before it still counts; and the debug line names the cap
   assert('133 a transcript with wakes and no digest before the first does not cap early (2 wakes still send)', blocked(run([human('continue'), ...turns(2)])));
@@ -2182,7 +2255,7 @@ function runStatus(ctx, input, args) {
   assert('133b the debug line says streak-cap', /"guard2":"streak-cap"/.test(dbg.stderr), dbg.stderr);
 }
 
-// -- guard 2 compares digests of the same project only -------------------------
+// ── 1.13.0 - guard 2 compares digests of the same project only ─────────────
 // On a bus key that reaches several projects a whats_new without `project:` reads the default project. A board of 16
 // unassigned read against another project's earlier digest (1) looked like 15 new items: a wake on every stop. Every
 // comparison between digests (unassignedBaseline, newSinceWake, wakeStreak) now skips a digest of another `_project`.
@@ -2204,7 +2277,7 @@ function runStatus(ctx, input, args) {
   const stop = (records, active) => runHook(dir, JSON.stringify({ stop_hook_active: !!active, transcript_path: writeTranscript(dir, records) }));
 
   // 134: the unassigned baseline (guard 2 itself, a fresh stop in a later turn)
-  assert('134 alpha 16, another project 1, then alpha 16 again: a standing backlog, quiet',
+  assert('134 alpha 16, another project 1, then alpha 16 again: a standing backlog, quiet (1.12.1 woke)',
     quiet(stop([human('a'), wn(), busToolResult(P('alpha', [], 0, 16)), wn(), busToolResult(P('other', [], 0, 1)), human('b'), wn(), busToolResult(P('alpha', [], 0, 16))])));
   assert('134b ...and alpha 17 is still new work: blocked',
     blocked(stop([human('a'), wn(), busToolResult(P('alpha', [], 0, 16)), wn(), busToolResult(P('other', [], 0, 1)), human('b'), wn(), busToolResult(P('alpha', [], 0, 17))])));
@@ -2229,7 +2302,7 @@ function runStatus(ctx, input, args) {
   const turns136 = (n) => Array.from({ length: n }, () => turn136()).flat();
   assert('136 two wakes with another project\'s digest between them: the next wake is sent',
     blocked(stop([...base136(), ...turns136(2)], true)));
-  assert('136a three wakes: the streak cap holds across other-project digests, quiet',
+  assert('136a three wakes: the streak cap holds across other-project digests, quiet (1.12.1 never capped)',
     quiet(stop([...base136(), ...turns136(3)], true)));
   assert('136b a new todo on alpha in the last turn still resets the streak: blocked',
     blocked(stop([...base136(), ...turns136(2), ...turn136(P('alpha', [...board, { task_id: 10, status: 'todo' }]))], true)));
@@ -2242,7 +2315,7 @@ function runStatus(ctx, input, args) {
   const hookSettings = (input) => JSON.stringify({ permissions: { ask: [], deny: [] }, hooks: { Stop: [{ hooks: [{ type: 'mcp_tool', server: 'llm-bus', tool: 'whats_new', input: input }] }] } });
   const noProj = runToggle(withProjectSettings(hookSettings({ advance_cursor: false, claims: false })), ['preflight']);
   assert('138 preflight warns on an mcp_tool whats_new Stop hook with no input.project, verdict unchanged',
-    noProj.status === 0 && noProj.stdout.includes('has no input.project') && noProj.stdout.includes && noProj.stdout.includes('PREFLIGHT: CLEAR'));
+    noProj.status === 0 && noProj.stdout.includes('has no input.project') && noProj.stdout.includes('PREFLIGHT: CLEAR'));
   const withProj = runToggle(withProjectSettings(hookSettings({ project: 'beta', advance_cursor: false, claims: false })), ['preflight']);
   assert('138b no warning when the hook names the project', withProj.status === 0 && !withProj.stdout.includes('has no input.project') && withProj.stdout.includes('PREFLIGHT: CLEAR'));
   const otherTool = runToggle(withProjectSettings(JSON.stringify({ permissions: { ask: [], deny: [] }, hooks: { Stop: [{ hooks: [{ type: 'mcp_tool', server: 'llm-bus', tool: 'list_tasks', input: {} }] }] } })), ['preflight']);
@@ -2254,7 +2327,7 @@ function runStatus(ctx, input, args) {
   const turnAsame = () => [injectedMeta(), busToolUse('Bash'), toolResult(), wn(), busToolResult(P('A', [{ task_id: 199, status: 'todo' }])), assistantText()];
   const baseA = () => [human('continue'), wn(), busToolResult(P('A', [{ task_id: 199, status: 'todo' }]))];
   const firstB = () => [injectedMeta(), busToolUse('Bash'), toolResult(), wn(), busToolResult(P('B', [{ task_id: 900, status: 'todo' }])), assistantText()];
-  assert('139 three wakes on a changing A board, then the first B reading with a todo: blocked',
+  assert('139 three wakes on a changing A board, then the first B reading with a todo: blocked (1.13.0 first cut stayed quiet)',
     blocked(stop([...baseA(), ...turnA(1), ...turnA(2), ...turnA(3), ...firstB()], true)));
   assert('139b three wakes on an unchanged A board, then the first B reading with a todo: blocked',
     blocked(stop([...baseA(), ...turnAsame(), ...turnAsame(), ...turnAsame(), ...firstB()], true)));
@@ -2264,7 +2337,7 @@ function runStatus(ctx, input, args) {
   // only A's board changes in the last turn. That change must still reset the streak.
   const baseAB = () => [human('continue'), wn(), busToolResult(P('A', [{ task_id: 199, status: 'todo' }])), wn(), busToolResult(P('B', [{ task_id: 900, status: 'todo' }]))];
   const turnAB = (aTask) => [injectedMeta(), busToolUse('Bash'), toolResult(), wn(), busToolResult(P('A', [{ task_id: aTask, status: 'todo' }])), wn(), busToolResult(P('B', [{ task_id: 900, status: 'todo' }])), assistantText()];
-  assert('139d a change on A seen while B is the decided project still resets the streak: blocked',
+  assert('139d a change on A seen while B is the decided project still resets the streak (as in 1.12.1): blocked',
     blocked(stop([...baseAB(), ...turnAB(199), ...turnAB(199), ...turnAB(199), ...turnAB(555)], true)));
   assert('139e control for 139d: A and B both unchanged over the same turns: the cap holds, quiet',
     quiet(stop([...baseAB(), ...turnAB(199), ...turnAB(199), ...turnAB(199), ...turnAB(199)], true)));
@@ -2293,9 +2366,9 @@ function runStatus(ctx, input, args) {
     blocked(stop([human('a'), assistantTool(), companion(required({ _project: 'beta' }))])));
 }
 
-// -- the hook reads both blocked shapes -----------------------------------
+// ── 1.14.0 - the hook reads both blocked shapes ─────
 // The bus moves "blocked" from a status to a flag (blocked, blocked_by) and adds a start date (planned). A task is startable only
-// when its EFFECTIVE status is not blocked, in_progress or planned; a digest with none of the new fields reads as before.
+// when its EFFECTIVE status is not blocked, in_progress or planned; a digest with none of the new fields reads as in 1.13.0.
 // Cases 142-146.
 {
   const D = (tasks, unread, unassigned) => ({
@@ -2314,13 +2387,13 @@ function runStatus(ctx, input, args) {
   const matrix = [
     ['L-todo', { status: 'todo' }, true],
     ['L-blocked', { status: 'blocked', blockers: 1 }, false],
-    ['L-dep', { status: 'blocked', blockers: 0, blocked_on: [103] }, false],
+    ['L-dep', { status: 'blocked', blockers: 0, blocked_on: [7103] }, false],
     ['N-todo', { status: 'todo', blocked: false, blocked_by: [], blocking: [9] }, true],
     ['N-blocked', { status: 'todo', blocked: true, blocked_by: [5] }, false],
     ['N-ip-blocked', { status: 'in_progress', blocked: true }, false],
     ['N-hand', { status: 'todo', blocked: true, blockers: 1 }, false],
     ['N-blockers-only', { status: 'todo', blockers: 1 }, false],
-    ['N-blocked_on-only', { status: 'todo', blocked_on: [103] }, false],
+    ['N-blocked_on-only', { status: 'todo', blocked_on: [7103] }, false],
     ['N-planned', { status: 'todo', start_on: day(30) }, false],
     ['N-released', { status: 'todo', start_on: day(0) }, true],
     ['N-past', { status: 'todo', start_on: day(-3) }, true],
@@ -2334,7 +2407,7 @@ function runStatus(ctx, input, args) {
     assert('142 ' + name + ' alone on the plate: ' + (work ? 'blocked (work)' : 'allowed to idle'), work ? blocked(plate([Object.assign({ task_id: 1 }, row)])) : quiet(plate([Object.assign({ task_id: 1 }, row)])));
   }
 
-  // 143: the blocked-plate case in the new shape - a plate of nothing but flag-blocked tasks does not wake (cases 28 and 29 for the old shape)
+  // 143: the case in the new shape - a plate of nothing but flag-blocked tasks does not wake (cases 28 and 29 for the old shape)
   assert('143 an all new-shape blocked plate (todo and in_progress with blocked:true, a blocked_by one) is allowed to idle',
     quiet(plate([{ task_id: 1, status: 'todo', blocked: true, blocked_by: [5] }, { task_id: 2, status: 'in_progress', blocked: true }, { task_id: 3, status: 'todo', blocked: true, blockers: 1 }])));
   assert('143b ...with unread posts it still wakes (mail may be what unblocks it)',
@@ -2361,13 +2434,13 @@ function runStatus(ctx, input, args) {
   assert('145b the last turn shows the blocker cleared (only the flag differs): the streak resets, blocked',
     blocked(stop([...base145(), ...turn145(bd(true)), ...turn145(bd(true)), ...turn145(bd(true)), ...turn145(bd(false))], true)));
 
-  // 146: a digest without any of the new fields behaves as before
+  // 146: a digest without any of the new fields behaves as 1.13.0
   assert('146 old-shape plates unchanged: todo wakes, blocked and in_progress idle, unknown status wakes',
     blocked(plate([{ task_id: 1, status: 'todo', blockers: 0 }])) && quiet(plate([{ task_id: 1, status: 'blocked', blockers: 1 }, { task_id: 2, status: 'in_progress', blockers: 0 }])) && blocked(plate([{ task_id: 1, status: 'review' }])));
 }
 
-// -- `planned: true` counts on a row with or without a start date -------------
-// The flag alone is enough (no clock needed); the release row (no `planned`) is work again; rows without the field read as before.
+// ── 1.14.1 - `planned: true` counts on a row with or without a start date ─────
+// The flag alone is enough (no clock needed); the release row (no `planned`) is work again; rows without the field read as 1.14.0.
 {
   const D = (tasks) => ({ since_event_id: 1, events: [], unread_posts: 0, my_open_tasks: tasks, open_unassigned: 0 });
   const dir = tempProject(true);
@@ -2378,7 +2451,7 @@ function runStatus(ctx, input, args) {
   assert('147 planned: true alone (no start_on) is allowed to idle', quiet(plate([{ task_id: 1, status: 'todo', planned: true }])));
   assert('147b planned: true with a null or past start_on is still not startable', quiet(plate([{ task_id: 1, status: 'todo', planned: true, start_on: null }, { task_id: 2, status: 'todo', planned: true, start_on: '2000-01-01' }])));
   assert('147c the release row (start_on kept, planned gone) wakes', blocked(plate([{ task_id: 1, status: 'todo', start_on: '2000-01-01' }])));
-  assert('147d planned: false and a row without the field are work as before', blocked(plate([{ task_id: 1, status: 'todo', planned: false }])) && blocked(plate([{ task_id: 1, status: 'todo' }])));
+  assert('147d planned: false and a row without the field are work as in 1.14.0', blocked(plate([{ task_id: 1, status: 'todo', planned: false }])) && blocked(plate([{ task_id: 1, status: 'todo' }])));
   assert('147e one released task among planned ones wakes', blocked(plate([{ task_id: 1, status: 'todo', planned: true }, { task_id: 2, status: 'todo' }])));
 }
 

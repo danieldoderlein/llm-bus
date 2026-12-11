@@ -1,20 +1,22 @@
 // Which repo does keep-working mode act on? ONE answer, shared by the hook and the toggle.
 //
-// Both sides could compute `CLAUDE_PROJECT_DIR || process.cwd()`. That reads as one rule and is two,
-// because the harness sets CLAUDE_PROJECT_DIR for HOOKS and leaves it unset in the agent's Bash tool. So
-// the hook would resolve the session's launch directory while the toggle resolved the shell's cwd - which
-// persists between Bash calls and moves with every `cd`. "off" would remove a marker from wherever the
-// shell had last been, print "off", and the session would keep being woken.
+// Until 1.7.0 both sides computed `CLAUDE_PROJECT_DIR || process.cwd()`. That reads as one rule and
+// is two, because the harness sets CLAUDE_PROJECT_DIR for HOOKS and leaves it unset in the agent's
+// Bash tool. So the hook resolved the
+// session's launch directory while the toggle resolved the shell's cwd - which persists between Bash
+// calls and moves with every `cd`. "keep-working mode off" removed a marker from wherever the shell had last
+// been, printed "off", and the session kept being woken.
 //
-// The fix is not a better guess at the repo. It is to ask the question the hook already answers. The
-// session's launch directory is recoverable from the shell: CLAUDE_CODE_SESSION_ID names the transcript,
-// and the transcript's FIRST `cwd` is the launch directory - equal to the hook's CLAUDE_PROJECT_DIR in
-// every probe (root launch, subdirectory launch, after a cd). The FIRST one only: later records track the
-// shell's cd, and that is the drift itself.
+// The fix is not a better guess at the repo. It is to ask the question the hook already answers.
+// The session's launch directory is recoverable from the shell: CLAUDE_CODE_SESSION_ID names the
+// transcript, and the transcript's FIRST `cwd` is the launch directory - equal to the hook's
+// CLAUDE_PROJECT_DIR in every probe (root launch, subdirectory launch, after a cd). The FIRST one
+// only: later records track the shell's cd, and that is the drift itself.
 //
-// Why not the git root: from a cwd drifted into ANOTHER repo it names that repo, and a session launched
-// from a subdirectory has a hook root that is not its git root at all. The git root is used only where
-// there is no session to ask: a human at a terminal.
+// Why not the git root, the option first recommended on: from a cwd drifted into ANOTHER
+// repo it names that repo - on the reported case it would have disarmed the tool's own repo and left the reporting repo armed -
+// and a session launched from a subdirectory has a hook root that is not its git root at all. The git
+// root is used only where there is no session to ask: a human at a terminal.
 //
 // Zero dependencies. Nothing here throws: every function answers null on anything it cannot read.
 
@@ -24,10 +26,10 @@ const os = require('os');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
 // Required, not assumed global: a repo that vendors this directory may lint `.cjs` with only the
-// CommonJS globals declared, and a bare `Buffer` then fails its lint.
+// CommonJS globals declared (one machine's does), and a bare `Buffer` then fails its lint.
 const { Buffer } = require('buffer');
 
-const MARKER_NAMES = ['keep-working.on'];
+const MARKER_NAMES = ['keep-working.on', 'auto-mode.on']; // legacy name last; see stop-hook.cjs
 
 // A session id is a NAME, never a path. Without this, an id of "../x" walks out of the projects dir.
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -39,7 +41,7 @@ function configDir(env) {
 // 'none' when the record carries no cwd; 'bad' when it carries one that cannot be trusted (unparseable,
 // relative, not a string); otherwise the absolute cwd. A 'bad' record STOPS the search. Skipping it would
 // hand back the NEXT cwd, which may already have drifted - the exact fallback this module exists to remove
-// (a malformed or relative first record must not resolve a drifted repo).
+//.
 function cwdOf(line) {
   if (!line || line.indexOf('"cwd"') === -1) return 'none';
   let r;
@@ -187,13 +189,13 @@ function isDir(p) {
 //   in a session and neither works -> UNRESOLVED. There is no cwd fallback: that is the defect itself.
 // Then:
 //   --repo P      accepted only if it IS the session's root, or the session root is unresolved, or
-//                 there is no session. An agent naming another repo is refused, which is what
+//                 there is no session. An agent naming another machine's repo is refused, which is what
 //                 keeps --repo from becoming "off --all" one repo at a time.
 //   session root  -> the answer
 //   UNRESOLVED    -> refuse, naming --repo
 //   no session    -> a human at a terminal: the git root of the cwd, NARROWED to the deepest directory
 //                    a session was ever launched from inside it (a session launched from repo/apps/web
-//                    keeps its marker there). Bounded BY the git root, so a session once
+//                    keeps its marker there, measured). Bounded BY the git root, so a session once
 //                    launched from ~ can never capture a repo. No git root -> refuse.
 function resolveRoot(opts) {
   const env = opts.env || process.env;
@@ -259,7 +261,8 @@ function resolveRoot(opts) {
 // The NATIVE realpath: on a case-insensitive volume (default APFS) it returns the case stored
 // on disk, so a home spelled "alice" and the same home spelled "ALICE" canonicalise to one string. The JS
 // realpathSync keeps the case it was given, and two spellings of one repo then compared unequal - a
-// --repo refused as "a different repo", or a repo listed as armed elsewhere when it is this one.
+// --repo refused as "a different repo", or a machine listed as armed elsewhere when it is this one. The
+// dispatcher already canonicalises this way.
 function realOr(p) {
   try {
     return fs.realpathSync.native(p);
@@ -324,7 +327,7 @@ function sessionRoots(env) {
   return Array.from(roots.values());
 }
 
-// Markers armed in OTHER repos. Reported, never touched: each repo is its own operator's call.
+// Markers armed in OTHER repos. Reported, never touched: each repo is its own machine's call.
 function armedElsewhere(currentRoot, env) {
   const here = currentRoot ? realOr(currentRoot) : null;
   const out = [];
