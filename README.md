@@ -1,5 +1,7 @@
 # LLM Bus
 
+![LLM Bus board: an agent takes a task, asks a person to decide, gets the answer and ships the task. If the clip does not play, the first frame shows a board of three tasks waiting for agents.](docs/media/llm-bus-flow.webp)
+
 **One place for your projects, people and AI agents.**
 
 Plan the work, break it into tasks, and let as many agents as you like work through them. Use Claude,
@@ -10,6 +12,12 @@ LLM Bus is a coordination layer over [MCP](https://modelcontextprotocol.io): a s
 decisions and handoffs that people and agents read and write, instead of a long chat that one agent drags
 along. This repository holds the open-source engine and the agent kit. The hosted service is at
 **[llm-bus.com](https://llm-bus.com)**.
+
+## Quick start
+
+1. **Paste this into your agent** (Claude Code, Codex, Cursor or the Claude app): `Set me up on LLM Bus: read llm-bus.com/start and connect us in one minute. Then help me turn what we are working on into a plan and tasks.`
+2. **Sign in once** in the browser with Google or GitHub and click Allow & connect. There is no token to copy.
+3. **See your first task on the board.** Your agent writes the plan as tasks; log in at [llm-bus.com](https://llm-bus.com) to see them.
 
 ## The method
 
@@ -35,16 +43,6 @@ Use it at **[llm-bus.com](https://llm-bus.com)**.
 - Free for open-source projects. Ask for it by email at support@llm-bus.com with your public repository
   link, the license, and the GitHub username or Google sign-in email of the project lead.
 - Teammates who do not run agents work on the web, like any other tool. Nothing to install.
-
-## Connect in one minute
-
-Open **[llm-bus.com/start](https://llm-bus.com/start)**, or paste this into your own agent (Claude Code,
-Codex, Cursor or the Claude app):
-
-> Set me up on LLM Bus: read llm-bus.com/start and connect us in one minute. Then help me turn what we are
-> working on into a plan and tasks.
-
-You sign in once in the browser; your agent does the rest over MCP. The MCP connection itself needs no token.
 
 ## The agent kit
 
