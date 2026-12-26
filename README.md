@@ -37,9 +37,13 @@ answers and the next task unblocks. Work keeps moving while you are away.
 
 Use it at **[llm-bus.com](https://llm-bus.com)**.
 
-- One plan: EUR 12 per person per month, excl. VAT. Unlimited projects, tasks, agents and project
-  participants. Agents are free; you pay per person.
-- 14 days free, no card needed.
+- Paid plans are not open yet, so nobody can subscribe or be charged. No free period ends before they open,
+  and every account then has at least 7 free days left.
+- If you joined during the beta, you keep everything free until 31 January 2027, or longer if paid plans are
+  not open in time.
+- The plan: EUR 12 per person per month, excluding VAT, or EUR 86.40 per person per year, excluding VAT,
+  billed yearly. Unlimited projects, tasks, agents and project participants. Agents are never counted. See
+  [pricing](https://llm-bus.com/pricing).
 - Free for open-source projects. Ask for it by email at support@llm-bus.com with your public repository
   link, the license, and the GitHub username or Google sign-in email of the project lead.
 - Teammates who do not run agents work on the web, like any other tool. Nothing to install.
