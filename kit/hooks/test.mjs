@@ -4,7 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "reconcile-hook.mjs");
@@ -101,12 +101,19 @@ function repoWith(port) {
     m.server.close();
     assert("5 own claim proceeds", r.code === 0 && !r.err.includes("COLLISION"));
   }
-  // 6. An unclaimed number self-heals by claiming on the ledger.
+  // 6. An unclaimed number is claimed on the ledger by a commit (--staged), never by a save (--file).
   {
     const m = await mock([]);
-    const r = await run(["--file", FILE], repoWith(m.port), { LLM_BUS_TOKEN: "t" });
+    const dir = repoWith(m.port);
+    const saved = await run(["--file", FILE], dir, { LLM_BUS_TOKEN: "t" });
+    assert("6a a save claims nothing", saved.code === 0 && m.claims.length === 0 && saved.err.includes("not claimed"));
+    fs.mkdirSync(path.join(dir, path.dirname(FILE)), { recursive: true });
+    fs.writeFileSync(path.join(dir, FILE), "x\n");
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "docs"], { cwd: dir });
+    const r = await run(["--staged"], dir, { LLM_BUS_TOKEN: "t" });
     m.server.close();
-    assert("6 unclaimed number is claimed, commit proceeds", r.code === 0 && m.claims.length === 1);
+    assert("6b unclaimed number is claimed, commit proceeds", r.code === 0 && m.claims.length === 1);
   }
   // 7. The service being down never blocks.
   {

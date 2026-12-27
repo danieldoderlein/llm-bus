@@ -1,6 +1,7 @@
 {
   "endpoint": "https://mcp.llm-bus.com/mcp",
   "tokenEnv": "LLM_BUS_TOKEN",
+  "project": "",
   "sequences": {
     "docs/decisions/*.md": "adr",
     "**/migrations/*.sql": "migration"

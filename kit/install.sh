@@ -323,11 +323,14 @@ fi
 if [ "$DO_GIT_HOOK" = "1" ] || [ "$DO_CLAUDE_HOOKS" = "1" ]; then
   copy_file "$KIT_DIR/hooks/reconcile-hook.mjs" "$KIT_DEST/hooks/reconcile-hook.mjs"
   if [ ! -f "$ROOT/llm-bus.config.json" ]; then
-    act "seeded llm-bus.config.json (edit the sequences to match your repo; it holds no token)"
+    act "seeded llm-bus.config.json (edit project and sequences to match your repo; it holds no token)"
     CHANGED=1
     if [ "$DRY" = "0" ]; then cp "$KIT_DIR/hooks/llm-bus.config.json.example" "$ROOT/llm-bus.config.json"; fi
   else
     say "unchanged: llm-bus.config.json already exists"
+    if ! grep -q '"project"' "$ROOT/llm-bus.config.json"; then
+      say "it names no \"project\": add the slug of this repo's project if your key reaches several, or numbers are not checked"
+    fi
   fi
   ensure_line "$ROOT/.gitignore" ".llm-bus/*.log"
 fi

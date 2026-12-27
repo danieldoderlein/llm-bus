@@ -76,9 +76,20 @@ Into each consuming project's repo, from this repo's [`kit/`](kit/):
 ```bash
 bash <path-to-llm-bus>/kit/install.sh --dry-run   # show every change, make none
 bash <path-to-llm-bus>/kit/install.sh             # installs the instruction block and the fail-open git hook
-# edit ./llm-bus.config.json: set endpoint, tokenEnv=LLM_BUS_TOKEN, and the
-# sequence -> file-glob map, e.g. "docs/adr/*.md": "adr"
+# edit ./llm-bus.config.json: set endpoint, tokenEnv=LLM_BUS_TOKEN, project (the slug of the
+# project this repo belongs to), and the sequence -> file-glob map, e.g. "docs/adr/*.md": "adr"
 ```
+`project` may stay empty only while the key reaches a single project. When it reaches several and none is named,
+llm-bus.com refuses the hook's request and the number is not checked; the hook says so and lets the commit through.
+A self-hosted server built from this repo may instead answer for the key's default project without saying so, so
+name the project there too.
+
+**Updating an installed hook.** An older hook cannot name a project. When the bus refuses it, it says "service
+unreachable (Unexpected token 'T', ...)". The installer copies the hook from the `kit/` folder it is run from, so
+running an old copy of the kit installs the old hook again. Delete that copy (or `git pull` your clone), run
+`install.sh` from the new `kit/`, and add `project` to the config: the installer leaves an existing config as it is.
+If your repo has a `.git/hooks/reconcile-hook.mjs` (an earlier installer put it there), delete it too: it is used
+instead of the new one.
 The installer inserts [`kit/instructions/CLAUDE.md.block.md`](kit/instructions/CLAUDE.md.block.md) into the
 project's `CLAUDE.md` (the "work the bus" loop: whats_new at session start, one task at a time, decision
 tasks for humans, claim before writing a numbered file; one token per agent). The lead variant is

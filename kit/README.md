@@ -72,11 +72,19 @@ a lead that keeps working while your laptop is closed.
 
 ### `hooks/`
 
-`pre-commit` and `reconcile-hook.mjs` check numbered files (for example `docs/adr/045-x.md`) against the
-bus's claim ledger when you commit, and block only on a positively confirmed collision; if the service is
-down, or no token is set, they warn and proceed. `claude-posttooluse.mjs` runs the same check right after
-Claude Code writes a file. Configure the governed globs in `llm-bus.config.json`. `LLM_BUS_OVERRIDE=1 git
-commit` always proceeds and logs it. `node hooks/test.mjs` runs their tests.
+`pre-commit` and `reconcile-hook.mjs` check new numbered files (for example `docs/adr/045-x.md`) against the
+bus's claim ledger when you commit, claim a free number for you, and block only on a positively confirmed
+collision; editing a file that is already committed is not checked. If the service is down, or no token is set,
+they warn and proceed. `claude-posttooluse.mjs` runs the same check right after Claude Code writes a file, but
+never claims. Configure the governed globs in `llm-bus.config.json`, and set `project` there to the slug of the
+project this repo belongs to. A key that reaches several projects must name one: without it llm-bus.com checks
+nothing (the hook says so), and a self-hosted server may check the key's default project instead. It may stay empty
+while the key reaches one. `LLM_BUS_OVERRIDE=1 git commit` always proceeds and logs
+it. `node hooks/test.mjs` runs their tests.
+
+To update an installed hook, run `install.sh` from a current copy of the kit (an old copy installs the old hook
+again), delete `.git/hooks/reconcile-hook.mjs` if an earlier installer left one, and add `project` to an existing
+config. A hook from before `project` existed reports a refusal as "service unreachable (Unexpected token 'T', ...)".
 
 ### `genesis/`
 
