@@ -14,13 +14,12 @@ while [ -h "$SOURCE" ]; do
 done
 HOOK_DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
 
-# Next to this script first; otherwise where install.sh puts the kit inside the repo.
+# The kit that install.sh put inside this repo first: a re-run updates that copy. The copy next to this script
+# comes second, because an older one left in .git/hooks would otherwise win over the updated kit.
 HOOK_MJS="$HOOK_DIR/reconcile-hook.mjs"
-if [ ! -f "$HOOK_MJS" ]; then
-  TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-  if [ -n "$TOP" ] && [ -f "$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs" ]; then
-    HOOK_MJS="$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs"
-  fi
+TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$TOP" ] && [ -f "$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs" ]; then
+  HOOK_MJS="$TOP/.llm-bus/kit/hooks/reconcile-hook.mjs"
 fi
 if [ ! -f "$HOOK_MJS" ]; then
   echo "[llm-bus] reconcile-hook.mjs not found; fail open." >&2

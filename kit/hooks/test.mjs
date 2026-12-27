@@ -130,5 +130,21 @@ function repoWith(port) {
     m.server.close();
     assert("8 override proceeds", r.code === 0 && r.err.includes("override-used"));
   }
+  // The git hook runs the kit's copy in the repo, even with an older copy left next to the hook itself.
+  {
+    const dir = fs.mkdtempSync(path.join(tmp, "g-"));
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    const hooks = path.join(dir, ".git", "hooks");
+    const kit = path.join(dir, ".llm-bus", "kit", "hooks");
+    fs.mkdirSync(hooks, { recursive: true });
+    fs.mkdirSync(kit, { recursive: true });
+    fs.copyFileSync(path.join(path.dirname(HOOK), "pre-commit"), path.join(hooks, "pre-commit"));
+    fs.writeFileSync(path.join(hooks, "reconcile-hook.mjs"), 'console.log("beside the hook");\n');
+    fs.writeFileSync(path.join(kit, "reconcile-hook.mjs"), 'console.log("the kit in the repo");\n');
+    const go = () => execFileSync("bash", [path.join(hooks, "pre-commit")], { cwd: dir, encoding: "utf8" }).trim();
+    assert("git hook prefers the kit in the repo", go() === "the kit in the repo");
+    fs.rmSync(path.join(kit, "reconcile-hook.mjs"));
+    assert("git hook falls back to the copy beside it", go() === "beside the hook");
+  }
   console.log("OK: " + passed + " cases");
 })();

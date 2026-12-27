@@ -88,8 +88,8 @@ name the project there too.
 unreachable (Unexpected token 'T', ...)". The installer copies the hook from the `kit/` folder it is run from, so
 running an old copy of the kit installs the old hook again. Delete that copy (or `git pull` your clone), run
 `install.sh` from the new `kit/`, and add `project` to the config: the installer leaves an existing config as it is.
-If your repo has a `.git/hooks/reconcile-hook.mjs` (an earlier installer put it there), delete it too: it is used
-instead of the new one.
+A `.git/hooks/reconcile-hook.mjs` left by an earlier installer does no harm: the updated hook uses the kit's copy
+in your repo first.
 The installer inserts [`kit/instructions/CLAUDE.md.block.md`](kit/instructions/CLAUDE.md.block.md) into the
 project's `CLAUDE.md` (the "work the bus" loop: whats_new at session start, one task at a time, decision
 tasks for humans, claim before writing a numbered file; one token per agent). The lead variant is

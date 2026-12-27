@@ -83,8 +83,7 @@ while the key reaches one. `LLM_BUS_OVERRIDE=1 git commit` always proceeds and l
 it. `node hooks/test.mjs` runs their tests.
 
 To update an installed hook, run `install.sh` from a current copy of the kit (an old copy installs the old hook
-again), delete `.git/hooks/reconcile-hook.mjs` if an earlier installer left one, and add `project` to an existing
-config. A hook from before `project` existed reports a refusal as "service unreachable (Unexpected token 'T', ...)".
+again), and add `project` to an existing config. A hook from before `project` existed reports a refusal as "service unreachable (Unexpected token 'T', ...)".
 
 ### `genesis/`
 
