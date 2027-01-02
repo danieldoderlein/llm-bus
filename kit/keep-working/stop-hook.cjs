@@ -24,6 +24,15 @@ const path = require('path');
 // Bump on any behaviour change. `node stop-hook.cjs --version` prints it, so an agent can be asked
 // what it is running without reading the file. On a single machine every repo points at ONE copy and
 // this is only ever informational; it earns its keep the day a second machine holds a second copy.
+// 1.17.0: a list_tasks(task_ids) call with mark_read:false only looks, so it no longer spends the comments on the tasks it
+// names. The cut-list question of 1.16.0 is gone: the bus lists what can start first (startable, under way, blocked or planned, closed),
+// so a cut list with no startable row hides none. A digest decides as 1.15.0 apart from mark_read.
+// 1.16.1: the closing ceremony's step 2 asks for a "Handover:" comment on the lead-session task (a post only when
+// there is none), and step 3 ships that task only after the comment_id came back. Text only; nothing about when the hook wakes changes.
+// 1.15.0: guard 2 also wakes on unread comments (whats_new unread_comments and
+// comment_pointers). A later list_tasks(task_ids) that did not fail spends only the comments on the tasks it names, and one comment
+// alone justifies at most COMMENT_WAKE_CAP wakes per operator message, so one nobody can clear lets the session stop. The wake text names
+// the comment and the read that clears it; its first 48 characters are unchanged. A reply without unread_comments decides as 1.14.3.
 // 1.14.3: READ_ONLY_TOOL also matches a per-agent server name (mcp__llm-bus-<slug>__whats_new, the name the Connect card
 // registers): with only the bare names a woken turn that just re-read the board was not "declined" and earned
 // another empty wake up to the cap.
@@ -56,7 +65,7 @@ const path = require('path');
 // 1.10.0: the adoption block names the toggle home-relative, so one
 // text works on a machine whose home differs in letter-case, and resolve-root.cjs compares paths by
 // their native realpath. Nothing in this hook's own behaviour changed.
-const VERSION = '1.14.3';
+const VERSION = '1.17.0';
 if (process.argv.includes('--version')) {
   process.stdout.write(VERSION + '\n');
   process.exit(0);
@@ -82,10 +91,11 @@ if (process.argv.includes('--version')) {
 // unread post among the next items. The 1.9.1 prefix joins the legacy fingerprints; all three texts
 // begin "Keep-working mode is on, and your board".
 const REASON =
-  'Keep-working mode is on, and your board has work for you (a startable task or an unread post) - that was ' +
+  'Keep-working mode is on, and your board has work for you (a startable task, an unread post or an unread comment) - that was ' +
   'checked before you were woken, so do not treat this as a speculative nudge. Read what is there and ' +
-  'take the next actionable item: an unread post, what is assigned to you, or anything unassigned and ' +
-  'in bounds. If everything on it is in fact waiting on ' +
+  'take the next actionable item: an unread post, an unread comment, what is assigned to you, or anything unassigned and ' +
+  'in bounds. An unread comment (comment_pointers in the reading) is cleared by list_tasks(task_ids:[id]) on its task, ' +
+  'which returns the thread; that read spends only the comment part of the reading. If everything on it is in fact waiting on ' +
   'someone else, do not spin - reassign it to whoever owes the next move, so your plate reflects what ' +
   'you can actually do. Make whats_new the LAST bus call of this turn (pass claims:false, the reading ' +
   'needs no claims list, and name your project: whats_new(project:"<slug>", claims:false)): the next wake is decided from ' +
@@ -550,6 +560,91 @@ function unassignedBaseline(records, before, project) {
 }
 
 /**
+ * UNREAD COMMENTS. whats_new counts the comments that wake this seat (unread_comments) and points at the newest
+ * 20 (comment_pointers: task_id, comment_id). A reply without the count holds none, so every decision is as before.
+ * A count beyond the pointers is one pseudo comment, `more`.
+ */
+const COMMENT_WAKE_CAP = 3;
+const LIST_TASKS_TOOL = /^mcp__(llm-bus(-[a-z0-9-]+)?|claude_ai_LLM_Bus)__list_tasks$/;
+
+function unreadComments(payload) {
+  if (!payload || payload.unread_comments === undefined) return [];
+  const rows = Array.isArray(payload.comment_pointers) ? payload.comment_pointers : [];
+  const out = rows.filter((c) => c && c.comment_id !== undefined && c.comment_id !== null).map((c) => ({ id: String(c.comment_id), task: Number(c.task_id) }));
+  if ((Number(payload.unread_comments) || 0) > out.length) out.push({ id: 'more', task: null });
+  return out;
+}
+
+// The task ids a list_tasks call names: an array, "[12,15]" or "12,15".
+function namedTaskIds(v) {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.replace(/[[\]\s]/g, '').split(',') : [];
+  return list.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+}
+
+// The tool_use ids from records[from] on whose result is an error: such a call read nothing.
+function failedCalls(records, from) {
+  const failed = new Set();
+  for (let k = from; k < records.length; k++) {
+    const content = records[k] && records[k].message && records[k].message.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) if (b && b.type === 'tool_result' && b.is_error === true) failed.add(b.tool_use_id);
+  }
+  return failed;
+}
+
+// The comment ids of the digest at records[i] not yet read: reading a task's thread (list_tasks(task_ids)) clears its comments. The
+// window opens at the digest's CALL, as for the baseline below. A call that failed, names another project or only looked
+// (mark_read:false, or the string "false") is skipped.
+function pendingComments(records, i, payload) {
+  const all = unreadComments(payload);
+  if (all.length === 0) return [];
+  const project = projectOf(payload);
+  const read = new Set();
+  const from = callIndexOf(records, i);
+  const failed = failedCalls(records, from);
+  for (let k = from; k < records.length; k++) {
+    const content = records[k] && records[k].message && records[k].message.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b || b.type !== 'tool_use' || typeof b.name !== 'string' || !LIST_TASKS_TOOL.test(b.name) || !b.input || failed.has(b.id)) continue;
+      const named = typeof b.input.project === 'string' ? b.input.project : '';
+      if (project && named && !sameSlug(named, project)) continue;
+      if (String(b.input.mark_read) === 'false') continue;
+      for (const id of namedTaskIds(b.input.task_ids)) read.add(id);
+    }
+  }
+  return all.filter((c) => !read.has(c.task)).map((c) => c.id);
+}
+
+// Would the digest at records[i] wake without its comments? Guard 2's other three reasons.
+function otherWork(records, i, payload) {
+  if (actionableTaskCount(payload.my_open_tasks) > 0 || (Number(payload.unread_posts) || 0) > 0) return true;
+  const unassigned = Number(payload.open_unassigned) || 0;
+  if (unassigned === 0) return false;
+  const was = unassignedBaseline(records, i, projectOf(payload)).was;
+  return was === null || unassigned > was;
+}
+
+// How many wakes since the operator spoke each comment id justified ALONE: it was in the digest before the wake (same project) and
+// that digest held no other reason to wake. A wake that other work caused does not use up a comment's cap.
+function commentWakes(records, lastHuman, project) {
+  const wakes = new Map();
+  let held = [];
+  for (let i = lastHuman + 1; i < records.length; i++) {
+    if (isWakeRecord(records[i])) {
+      for (const id of held) wakes.set(id, (wakes.get(id) || 0) + 1);
+      continue;
+    }
+    const p = readBusPayload(records[i]);
+    if (isBoardReading(p) && projectOf(p) === project) {
+      const ids = unreadComments(p).map((c) => c.id);
+      held = ids.length && !otherWork(records, i, p) ? ids : [];
+    }
+  }
+  return wakes;
+}
+
+/**
  * A DECLINED WAKE IS NOT SENT AGAIN ON AN UNCHANGED BOARD.
  * Measured on a live machine 2026-11-06: a lead held todo tasks it deliberately did not start while its own
  * background helper ran. Each turn it re-read the board, said "nothing for me, waiting on the helper"
@@ -573,15 +668,19 @@ function recordTexts(r) {
   return c.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text);
 }
 
-// The last injected wake (not the closing ceremony) after the operator spoke, or -1.
+// An injected wake (not the closing ceremony). A real wake is isMeta:true with no origin. A notification, a peer message or a
+// pasted operator message that QUOTES the wake text carries an origin.kind and is not the hook's voice (it would move "the last
+// wake" to a record the hook never wrote).
+function isWakeRecord(r) {
+  if (!r || r.type !== 'user' || !r.message) return false;
+  if (r.origin && typeof r.origin === 'object' && r.origin.kind !== undefined && r.origin.kind !== null) return false;
+  return recordTexts(r).some((t) => hasReasonFingerprint(t));
+}
+
+// The last wake after the operator spoke, or -1.
 function lastWakeIndex(records, lastHuman) {
   for (let i = records.length - 1; i > lastHuman; i--) {
-    const r = records[i];
-    if (!r || r.type !== 'user' || !r.message) continue;
-    // A real wake is isMeta:true with no origin. A notification, a peer message or a pasted operator message that QUOTES the wake
-    // text carries an origin.kind and is not the hook's voice (it would move "the last wake" to a record the hook never wrote).
-    if (r.origin && typeof r.origin === 'object' && r.origin.kind !== undefined && r.origin.kind !== null) continue;
-    if (recordTexts(r).some((t) => hasReasonFingerprint(t))) return i;
+    if (isWakeRecord(records[i])) return i;
   }
   return -1;
 }
@@ -617,7 +716,7 @@ function actionableIds(tasks) {
 }
 
 // True when `payload` shows something the newest reading from before the wake did not.
-function newSinceWake(records, wakeIdx, payload) {
+function newSinceWake(records, wakeIdx, payload, comments) {
   let prev = null;
   for (let j = wakeIdx - 1; j >= 0; j--) {
     const p = readBusPayload(records[j]);
@@ -633,7 +732,12 @@ function newSinceWake(records, wakeIdx, payload) {
   const newTask = a.ids && b.ids ? [...a.ids].some((x) => !b.ids.has(x)) : a.count > b.count;
   const newUnread = (Number(payload.unread_posts) || 0) > (Number(prev.unread_posts) || 0);
   const newUnassigned = (Number(payload.open_unassigned) || 0) > (Number(prev.open_unassigned) || 0);
-  return { newWork: newTask || newUnread || newUnassigned, why: newTask ? 'new-task' : newUnread ? 'more-unread' : newUnassigned ? 'more-unassigned' : 'unchanged' };
+  const seen = new Set(unreadComments(prev).map((c) => c.id));
+  const newComment = comments.some((id) => !seen.has(id));
+  return {
+    newWork: newTask || newUnread || newComment || newUnassigned,
+    why: newTask ? 'new-task' : newUnread ? 'more-unread' : newComment ? 'more-comments' : newUnassigned ? 'more-unassigned' : 'unchanged',
+  };
 }
 
 /**
@@ -650,7 +754,8 @@ const STREAK_CAP = 3;
 function boardSig(payload) {
   const tasks = payload.my_open_tasks.map((t) => (t && typeof t === 'object' ? (t.task_id === undefined || t.task_id === null ? 'x' : String(t.task_id)) + ':' + String(effectiveStatus(t, Date.now())) : 'x:' + String(t)));
   tasks.sort();
-  return tasks.join(',') + '|u' + (Number(payload.unread_posts) || 0) + '|a' + (Number(payload.open_unassigned) || 0);
+  const comments = unreadComments(payload).map((c) => c.id).sort();
+  return tasks.join(',') + '|u' + (Number(payload.unread_posts) || 0) + '|a' + (Number(payload.open_unassigned) || 0) + (comments.length ? '|c' + comments.join(',') : '');
 }
 
 function wakeStreak(records, lastHuman, project) {
@@ -726,7 +831,12 @@ function busHasWork(records, lastHuman) {
     const unassignedWas = baseline.was;
     const newUnassigned = unassignedWas === null ? unassigned > 0 : unassigned > unassignedWas;
     const actionable = actionableTaskCount(payload.my_open_tasks);
-    const decision = actionable > 0 || unread > 0 || newUnassigned;
+    let comments = pendingComments(records, i, payload);
+    if (comments.length) {
+      const wakes = commentWakes(records, lastHuman, projectOf(payload));
+      comments = comments.filter((id) => (wakes.get(id) || 0) < COMMENT_WAKE_CAP);
+    }
+    const decision = actionable > 0 || unread > 0 || comments.length > 0 || newUnassigned;
     // Known-stale beats a confident answer from stale input. NULL, not false, and the difference
     // matters: null is "could not tell", which the caller already treats as do-not-fire, and it
     // stays honest if a future caller ever distinguishes the two.
@@ -746,6 +856,7 @@ function busHasWork(records, lastHuman) {
       actionable: actionable,
       statuses: payload.my_open_tasks.map((t) => (t && typeof t === 'object' ? effectiveStatus(t, Date.now()) : null)),
       unread: unread,
+      comments: comments,
       unassigned: unassigned,
       unassignedWas: unassignedWas,
       baselineVoidedBy: baseline.voidedBy,
@@ -755,7 +866,7 @@ function busHasWork(records, lastHuman) {
     if (decision) {
       const wakeIdx = lastWakeIndex(records, lastHuman);
       if (wakeIdx >= 0 && declinedWake(records, wakeIdx)) {
-        const n = newSinceWake(records, wakeIdx, payload);
+        const n = newSinceWake(records, wakeIdx, payload, comments);
         if (!n.newWork) {
           debugLog({ guard2: 'declined-wake', wakeIndex: wakeIdx, digestIndex: i, why: n.why });
           return false;
@@ -930,8 +1041,9 @@ function ceremonyReason(wd) {
     ' This session has used ' + wd.pct + '% of its context window, at or above the stop threshold of ' +
     wd.stop + '%. Take no new work and do not start another task. Run the closing ceremony, in order: ' +
     '(1) write the dated handoff block in PLAN.md - what is done, what is in flight, the next step - then ' +
-    'commit and push it under the project\'s own git rules (a branch where main is protected); (2) post the handover on the bus, linking that block; (3) ship this session\'s ' +
-    'lead-session task, if it runs under one. Then end the turn and stop: a fresh session picks the work ' +
+    'commit and push it under the project\'s own git rules (a branch where main is protected); (2) write the handover as a comment on this session\'s ' +
+    'lead-session task, first line "Handover: <one line>", linking that block (a session that runs under none posts it on the bus instead); (3) ship that ' +
+    'lead-session task, if there is one, only after the bus has returned the comment_id. Then end the turn and stop: a fresh session picks the work ' +
     'up from the handover. This instruction comes once; the next stop is allowed whatever the board says.'
   );
 }

@@ -421,7 +421,7 @@ const digest = (openTasks, unread, unassigned) => ({
 // message from the operator. Unhandled, the hook mistakes itself for the human and every turn
 // boundary computed from that is wrong.
 const REASON_HEAD =
-  'Keep-working mode is on, and your board has work for you (a startable task or an unread post) - that was ' +
+  'Keep-working mode is on, and your board has work for you (a startable task, an unread post or an unread comment) - that was ' +
   'checked before you were woken, so do not ';
 // The wake text of 1.9.0 and before, still recognised as the hook's voice.
 const LEGACY_REASON_HEAD =
@@ -886,7 +886,7 @@ function withProjectSettings(json) {
 // 48. The version the fleet checks against.
 {
   const r = spawnSync('node', [HOOK, '--version'], { encoding: 'utf8' });
-  assert('48 the hook reports 1.14.3', r.status === 0 && r.stdout.trim() === '1.14.3');
+  assert('48 the hook reports 1.17.0', r.status === 0 && r.stdout.trim() === '1.17.0');
 }
 
 // ── Guard 2 staleness ────────────────────────────────────────
@@ -1757,6 +1757,13 @@ for (const [pct, expect] of [[59, 'plain'], [60, 'finish'], [69, 'finish'], [70,
   const t = writeTranscript(dir, [human('hello'), assistantText(), busEmpty()]);
   const r = runWD(dir, ctx, { stop_hook_active: false, transcript_path: t }, { KEEP_WORKING_WINDDOWN: 'on' });
   assert('93b ceremony fires on an empty board and a conversational turn', r.status === 0 && reasonOf(r).startsWith(CEREMONY_HEAD));
+  const text = reasonOf(r);
+  assert(
+    '93c the ceremony asks for a "Handover:" comment on the session task, a post only without one, and ships after the comment_id (1.16.1)',
+    text.includes('(2) write the handover as a comment on this session\'s lead-session task, first line "Handover: <one line>"') &&
+      text.includes('(a session that runs under none posts it on the bus instead)') &&
+      text.includes('only after the bus has returned the comment_id'),
+  );
 }
 
 // 94. ONCE PER OPERATOR MESSAGE. The ceremony was asked for since the operator spoke: the stop is
@@ -2467,6 +2474,129 @@ function runStatus(ctx, input, args) {
   assert('147c the release row (start_on kept, planned gone) wakes', blocked(plate([{ task_id: 1, status: 'todo', start_on: '2000-01-01' }])));
   assert('147d planned: false and a row without the field are work as in 1.14.0', blocked(plate([{ task_id: 1, status: 'todo', planned: false }])) && blocked(plate([{ task_id: 1, status: 'todo' }])));
   assert('147e one released task among planned ones wakes', blocked(plate([{ task_id: 1, status: 'todo', planned: true }, { task_id: 2, status: 'todo' }])));
+}
+
+// ── 1.15.0 - unread comments are work ─────
+// whats_new carries unread_comments and comment_pointers; a list_tasks(task_ids) read spends the comments on those tasks, and one
+// comment justifies at most 3 wakes. Cases 148-156.
+{
+  const ptr = (task, comment) => ({ task_id: task, comment_id: comment, author: 'human:operator' });
+  const D = (pointers, extra) => Object.assign(
+    { since_event_id: 1, events: [], unread_posts: 0, my_open_tasks: [], open_unassigned: 0, unread_comments: pointers.length },
+    pointers.length ? { comment_pointers: pointers } : {},
+    extra || {},
+  );
+  const wn = () => busToolUse('mcp__llm-bus__whats_new');
+  const call = (name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: name, input: input }] } });
+  const list = (input) => call('mcp__llm-bus__list_tasks', input);
+  const reading = (d) => [wn(), busToolResult(d)];
+  const blocked = (r) => r.status === 0 && r.stdout.includes('block');
+  const quiet = (r) => r.status === 0 && r.stdout.trim() === '';
+  const dir = tempProject(true);
+  withLimit(dir, 100);
+  const stop = (records, active) => runHook(dir, JSON.stringify({ stop_hook_active: !!active, transcript_path: writeTranscript(dir, records) }));
+  const one = () => D([ptr(12, 900)]);
+
+  // 148: a comment alone is work; an older bus (no field) and a zero count are not
+  assert('148 one unread comment and nothing else: blocked', blocked(stop([human('go'), ...reading(one())])));
+  assert('148b unread_comments 0 and no pointers: quiet', quiet(stop([human('go'), ...reading(D([]))])));
+  assert('148c a reply without unread_comments is quiet even with stray pointers', quiet(stop([human('go'), ...reading(Object.assign(one(), { unread_comments: undefined }))])));
+  assert('148d a count with no pointers (the `more` pseudo comment) is work', blocked(stop([human('go'), ...reading(D([], { unread_comments: 2 }))])));
+  assert('148e comments_unavailable reads as none', quiet(stop([human('go'), ...reading(D([], { comments_unavailable: true }))])));
+
+  // 149: a later list_tasks(task_ids) spends the comments on those tasks only, in all three spellings of task_ids
+  for (const [name, ids] of [['array', [12]], ['"[12,15]"', '[12,15]'], ['"12,15"', '12,15']]) {
+    assert('149 a later list_tasks(task_ids ' + name + ') of its task: quiet', quiet(stop([human('go'), ...reading(one()), list({ task_ids: ids }), toolResult()])));
+  }
+  assert('149b a read of another task does not spend it: blocked', blocked(stop([human('go'), ...reading(one()), list({ task_ids: [13] }), toolResult()])));
+  assert('149c a list_tasks without task_ids clears nothing: blocked', blocked(stop([human('go'), ...reading(one()), list({ limit: 200 }), toolResult()])));
+  assert('149d a read BEFORE the digest does not spend it: blocked', blocked(stop([human('go'), list({ task_ids: [12] }), toolResult(), ...reading(one())])));
+  assert('149e a read naming another project is skipped: blocked', blocked(stop([human('go'), ...reading(D([ptr(12, 900)], { _project: 'alpha' })), list({ project: 'beta', task_ids: [12] }), toolResult()])));
+  assert('149f a read naming this project as owner/slug spends it: quiet', quiet(stop([human('go'), ...reading(D([ptr(12, 900)], { _project: 'alpha' })), list({ project: 'owner/alpha', task_ids: [12] }), toolResult()])));
+  assert('149g a per-agent server name spends it too: quiet', quiet(stop([human('go'), ...reading(one()), call('mcp__llm-bus-owner-x-abc123__list_tasks', { task_ids: [12] }), toolResult()])));
+  assert('149h a read spends only the comment part: a remaining todo still wakes', blocked(stop([human('go'), ...reading(D([ptr(12, 900)], { my_open_tasks: [{ task_id: 3, status: 'todo' }] })), list({ task_ids: [12] }), toolResult()])));
+  assert('149i two commented tasks, one read: the other still wakes', blocked(stop([human('go'), ...reading(D([ptr(12, 900), ptr(14, 901)])), list({ task_ids: [12] }), toolResult()])));
+  assert('149j task_comment and task_comment_edit spend nothing: blocked', blocked(stop([human('go'), ...reading(one()), call('mcp__llm-bus__task_comment', { task_id: 12, body: 'x' }), toolResult(), call('mcp__llm-bus__task_comment_edit', { comment_id: 1, body: 'y' }), toolResult()])));
+
+  // 149k: a failed read cleared nothing
+  const failed = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', is_error: true, content: 'mcp http 500' }] } };
+  const passed1 = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: '{}' }] } };
+  assert('149k a list_tasks(task_ids) that errored spends nothing: blocked', blocked(stop([human('go'), ...reading(one()), list({ task_ids: [12] }), failed])));
+  assert('149l the same call with a good result spends it: quiet', quiet(stop([human('go'), ...reading(one()), list({ task_ids: [12] }), passed1])));
+
+  // 149m-149o: a look with mark_read:false spends nothing; mark_read:true is an ordinary read
+  assert('149m a list_tasks(task_ids) with mark_read:false only looks: blocked', blocked(stop([human('go'), ...reading(one()), list({ task_ids: [12], mark_read: false }), passed1])));
+  assert('149n the string "false" counts as false: blocked', blocked(stop([human('go'), ...reading(one()), list({ task_ids: [12], mark_read: 'false' }), passed1])));
+  assert('149o mark_read:true spends it: quiet', quiet(stop([human('go'), ...reading(one()), list({ task_ids: [12], mark_read: true }), passed1])));
+
+  // 150: one comment justifies 3 wakes, whatever the woken turns do. The in_progress task changes each turn so the wake
+  // streak cap never holds and only the per-comment cap can stop the loop.
+  const board = (n, pointers, extra) => D(pointers, Object.assign({ my_open_tasks: [{ task_id: 100 + n, status: 'in_progress' }] }, extra || {}));
+  const turn = (n, pointers, extra) => [injectedMeta(), busToolUse('Bash'), toolResult(), ...reading(board(n, pointers, extra))];
+  const run = (turns, pointers) => {
+    const recs = [human('go'), ...reading(board(0, pointers))];
+    for (let n = 1; n <= turns; n++) recs.push(...turn(n, pointers));
+    return stop(recs, turns > 0);
+  };
+  const same = [ptr(12, 900)];
+  assert('150 the first three wakes come', [0, 1, 2].every((n) => blocked(run(n, same))));
+  assert('150b after three wakes on one comment the stop is allowed, though every turn ran Bash', quiet(run(3, same)) && quiet(run(5, same)));
+  const woken = [human('go'), ...reading(board(0, same)), ...turn(1, same), ...turn(2, same), ...turn(3, same)];
+  assert('150c a second comment after the cap wakes again', blocked(stop([...woken, ...reading(board(3, [ptr(14, 901), ptr(12, 900)]))], true)));
+  assert('150d the cap counts per comment: a todo beside the capped comment still wakes', blocked(stop([...woken, ...reading(board(3, same, { my_open_tasks: [{ task_id: 5, status: 'todo' }] }))], true)));
+  assert('150e a new operator message restarts the count', blocked(stop([...woken, human('again'), ...reading(board(3, same))])));
+  const many = D([ptr(12, 900)], { unread_comments: 30 });
+  const unread30 = (n) => [injectedMeta(), busToolUse('Bash'), toolResult(), ...reading(Object.assign({}, many, { my_open_tasks: [{ task_id: 100 + n, status: 'in_progress' }] }))];
+  assert('150f the `more` pseudo comment is capped too', quiet(stop([human('go'), ...reading(many), ...unread30(1), ...unread30(2), ...unread30(3)], true)));
+  assert('150g with no Bash and no new reading the old digest is capped as well: the streak or the declined rule holds', quiet(stop([human('go'), ...reading(one()), injectedMeta(), assistantText()], true)));
+
+  // 150h-150k: wakes that other work caused do not use up the comment's cap
+  const busy = (extra) => D(same, extra);
+  const after = (extra, n, last) => {
+    const recs = [human('go'), ...reading(busy(extra))];
+    for (let k = 1; k <= n; k++) recs.push(injectedMeta(), busToolUse('Bash'), toolResult(), ...reading(k === n ? last || busy(extra) : busy(extra)));
+    return recs;
+  };
+  for (const [name, extra] of [['a todo', { my_open_tasks: [{ task_id: 3, status: 'todo' }] }], ['an unread post', { unread_posts: 1 }], ['new unassigned work', { open_unassigned: 2 }]]) {
+    assert('150h three wakes beside ' + name + ', then only the comment remains: blocked', blocked(stop(after(extra, 3, one()), true)));
+  }
+  // A standing unassigned backlog is no reason to wake, so those wakes are the comment's own.
+  const backlog = { open_unassigned: 30, _project: 'alpha' };
+  const standing = [human('earlier'), ...reading(D([], backlog)), human('go'), ...reading(busy(backlog))];
+  for (let k = 1; k <= 3; k++) standing.push(injectedMeta(), busToolUse('Bash'), toolResult(), ...reading(busy(Object.assign({ my_open_tasks: [{ task_id: 100 + k, status: 'in_progress' }] }, backlog))));
+  assert('150i beside a standing unassigned backlog the comment is capped at 3: quiet', quiet(stop(standing, true)));
+  const mixed = after({ my_open_tasks: [{ task_id: 3, status: 'todo' }] }, 3, board(3, same));
+  for (let k = 4; k <= 5; k++) mixed.push(...turn(k, same));
+  assert('150j after the other work, two wakes on the comment alone: a third comes', blocked(stop(mixed, true)));
+  assert('150k and no fourth', quiet(stop([...mixed, ...turn(6, same)], true)));
+
+  // 151: task_comment after the reading does not spend it, on a continued stop too
+  assert('151 a woken turn that commented and re-read an uncleared comment is woken again', blocked(stop([human('go'), ...reading(one()), injectedMeta(), call('mcp__llm-bus__task_comment', { task_id: 3, body: 'x' }), toolResult(), ...reading(one())], true)));
+
+  // 152: the declined-wake rule: a new comment is news, the same one is not
+  const declined = (after) => stop([human('go'), ...reading(one()), injectedMeta(), ...reading(after), assistantText()], true);
+  assert('152 re-read unchanged: declined, quiet', quiet(declined(one())));
+  const more = declined(D([ptr(14, 901), ptr(12, 900)]));
+  assert('152b a second comment since the wake: blocked', blocked(more));
+  assert('152c a read of the comment in the woken turn, nothing else: quiet', quiet(stop([human('go'), ...reading(one()), injectedMeta(), list({ task_ids: [12] }), toolResult(), assistantText()], true)));
+  const dbg = spawnSync('node', [HOOK], { input: JSON.stringify({ stop_hook_active: true, transcript_path: writeTranscript(dir, [human('go'), ...reading(one()), injectedMeta(), ...reading(D([ptr(12, 900), ptr(14, 901)]))]) }), encoding: 'utf8', env: isolatedEnv({ CLAUDE_PROJECT_DIR: dir, KEEP_WORKING_DEBUG: '1' }) });
+  assert('152d the debug line names the pending comment ids', /"comments":\["900","901"\]/.test(dbg.stderr), dbg.stderr);
+
+  // 153: a new comment resets the wake streak (it is a board change)
+  const t = (d) => [injectedMeta(), busToolUse('Bash'), toolResult(), ...reading(d)];
+  const todo = (pointers) => D(pointers, { my_open_tasks: [{ task_id: 7, status: 'todo' }] });
+  const three = [human('go'), ...reading(todo([])), ...t(todo([])), ...t(todo([])), ...t(todo([]))];
+  assert('153 control: three wakes on an unchanged board, the 4th is capped', quiet(stop([...three, ...t(todo([]))], true)));
+  assert('153b a comment in the last reading resets the streak: blocked', blocked(stop([...three, ...t(todo([ptr(12, 900)]))], true)));
+
+  // 154: the wake text names the comment and the read that clears it, under the unchanged 48-character fingerprint
+  const reason = JSON.parse(stop([human('go'), ...reading(one())]).stdout).reason;
+  assert('154 the wake text', reason.startsWith('Keep-working mode is on, and your board has work for you ') && reason.includes('unread comment') && reason.includes('list_tasks(task_ids:[id])'), reason);
+
+  // 157: a cut my_open_tasks is judged by its rows: the bus lists what can start first, so it hides no startable task
+  const cutBoard = (status) => D([], { my_open_tasks: [{ task_id: 1, status: status }, { task_id: 2, status: 'blocked' }], my_open_tasks_truncated: 'Showing 2 of 119 open tasks assigned to you - call list_tasks(mine=true) for the rest.' });
+  assert('157 a cut list of blocked rows is quiet', quiet(stop([human('go'), assistantTool(), ...reading(cutBoard('blocked'))])));
+  assert('157b a cut list with a startable row wakes', blocked(stop([human('go'), assistantTool(), ...reading(cutBoard('todo'))])));
 }
 
 // ── Review round 5 - preflight names a Stop hook that does not read keep-working.on ─────

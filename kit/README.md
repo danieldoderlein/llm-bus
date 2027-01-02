@@ -89,7 +89,7 @@ again), and add `project` to an existing config. A hook from before `project` ex
 
 The Genesis Protocol: the prompts that set a project up with the plan, the locked architecture, the decision
 records, the review roles and the verification loop that the "work the bus" instructions assume. Claude Code
-v1.15 with its upgrade prompt, Antigravity v4.5 and Commercialization v0.9. See
+v1.17 with its upgrade prompt and helper scripts, Antigravity v4.5 and Commercialization v0.9. See
 [genesis/README.md](genesis/README.md).
 
 ### `keep-working/`

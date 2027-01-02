@@ -86,7 +86,7 @@ land mid-work. Three guards:
    not count as you speaking.
 2. **The board check.** A real `whats_new` reading from the current turn, never an inference. The board has
    work when there is a startable task (to do, and not blocked, planned for a later date, or in progress), an
-   unread post addressed to the agent, or unassigned work that has appeared since the previous reading.
+   unread post addressed to the agent, an unread comment (at most three wakes per comment), or unassigned work that has appeared since the previous reading.
    "Blocked" is read as a status or as a flag with a blocking dependency, so both shapes of the bus's task
    record count the same. A reading spent by a later `task_*` or `read_posts` call in the same turn counts as
    no reading. Readings are compared only with earlier readings of the same project. A wake the session
@@ -127,7 +127,8 @@ permissions included. Without it, the agent's own reading is used and nothing ne
 Off by default. With `KEEP_WORKING_WINDDOWN=on` in a session's environment (thresholds 60 and 70 percent, or
 `KEEP_WORKING_WINDDOWN=55,65`), a session in an armed repo is told at 60% of its context window to finish
 what it holds and take nothing new and large, and at 70% it is woken once with a closing handover: write the
-handoff, commit and push, post the handover on the bus. It reads the context use from a small file that the
+handoff, commit and push, leave the handover as a comment on the session's task (a post where there is
+none). It reads the context use from a small file that the
 status-line helper writes:
 
 ```json

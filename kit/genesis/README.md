@@ -17,12 +17,13 @@ This folder is the single public home of the Genesis Protocol. It moved here fro
 
 | Protocol | For | Current | Upgrade prompt |
 |----------|-----|---------|----------------|
-| [claude-code.md](claude-code.md) | Claude Code (Anthropic) projects | v1.15 | [claude-code-upgrade.md](claude-code-upgrade.md) |
+| [claude-code.md](claude-code.md) | Claude Code (Anthropic) projects | v1.17 | [claude-code-upgrade.md](claude-code-upgrade.md) |
 | [antigravity.md](antigravity.md) | Antigravity (Google) projects | v4.5 | none |
 | [commercialization.md](commercialization.md) | Marketing and commercialization work, on the same substrate | v0.9 | [commercialization-upgrade.md](commercialization-upgrade.md) |
 
 Also here: [triage-contract.md](triage-contract.md), the block a lead agent carries under `## Triage contract`
-in its `CLAUDE.md` (claude-code v1.15 requires it, verbatim), and the tool that keeps a session working its
+in its `CLAUDE.md` when nothing else sends it at session start (claude-code v1.17, Phase 4),
+the helper scripts the protocol and its upgrade prompt name, in [tools/](tools/), and the tool that keeps a session working its
 board, in [../keep-working/](../keep-working/README.md).
 
 ## Quick start
@@ -36,29 +37,25 @@ drift-resistant environment for you.
 Already running a project bootstrapped on an earlier version? The upgrade prompts bring a live workspace
 forward in place - code, decisions and local rules survive:
 
-- [claude-code-upgrade.md](claude-code-upgrade.md) - for workspaces on v1.8 through v1.14, straight to v1.15. A
-  workspace on an older version is re-bootstrapped from [claude-code.md](claude-code.md), carrying its code,
-  decisions, PLAN and operator ledger forward.
+- [claude-code-upgrade.md](claude-code-upgrade.md) - for workspaces on v1.13, v1.14 or v1.15, straight to v1.17. A
+  workspace on v1.8 to v1.12 first runs the v1.15 upgrade prompt from this repository's history (commit
+  `8c75042`) or is re-bootstrapped from [claude-code.md](claude-code.md); an older one is re-bootstrapped, carrying
+  its code, decisions, PLAN and operator ledger forward.
 - [commercialization-upgrade.md](commercialization-upgrade.md) - entry paths from v0.4 through v0.8.
 
-## What Claude Code v1.15 carries
+## What Claude Code v1.17 changes
 
-Field use on our own projects, folded in since v1.13:
+Since v1.15, the previous public version (v1.16 was not published separately):
 
-- **Spec gates that work headless.** A comprehension check, a readiness go/no-go before a builder starts, a
-  zoom-out in the planner's brief, and an optional spec lens.
-- **The lead and its helpers.** One lead session per project runs the reviews and checks every helper's
-  "done"; helpers get a five-part brief and return a file plus five lines; a helper's result lives in the repo,
-  never only in `/tmp`; model choice is made by kind of work and named by tier, never by version.
-- **A triage contract.** On every wake the lead picks Act, Ask or Hand off and writes why on the task; a
-  per-project `Decision mode` (shaping or mature) sets how much it asks; a full-scope rule stops it
-  recommending waiting or a smaller version without a stated reason.
-- **A background wait is a task.** A session that waits on a long run files one task for the wait, so the board
-  shows what it waits on and the Stop hook does not wake it again and again.
-- **Force-push denies that match the flag anywhere**, short-option clusters and `--mirror` included.
-- **An unattended posture that does not freeze.** Bypass chosen at launch plus a mandatory deny floor, and no
-  `ask` rules anywhere in the merged settings of a session that runs unattended.
-- **Machines and identity.** Every project names one home machine and settles its identities up front.
+- **Less text, measured in bytes.** The instruction file has a byte budget, and rules for one part of the repo
+  move to path-scoped rules files, with a script that proves no rule was lost.
+- **A fixed model and effort level per role,** and a re-read of all instruction text at a new model generation.
+- **One checked form for review findings,** with rules for when another round runs.
+- **An ask list that names exact actions,** and says what needs no asking. The triage contract is sent at
+  session start; `CLAUDE.md` keeps a short floor.
+- **Helpers where they pay off,** and cautions removed when their reason is gone.
+- **A one-hour prompt cache** for sessions that wait.
+- **Optionally, leads from two providers,** one at a time. Designed, not yet proven in use.
 
 ## Names
 

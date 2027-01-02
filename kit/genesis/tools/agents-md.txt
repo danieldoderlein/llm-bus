@@ -1,0 +1,13 @@
+# For agent programs other than Claude Code
+
+The rules of this project are in `CLAUDE.md`. Before anything else, read that file to its last line, in parts if your tool cuts it off. It binds you as it binds a Claude lead, also where it says that something needs the operator. If you cannot read all of it, stop and say so.
+
+Claude Code loads some files by itself. You must open them:
+- Before you change a file, look at the `paths:` lines at the top of the files in `.claude/rules/` and read each rule file that matches.
+- When you do the job of a role (planner, reviewer, builder), read its file in `.claude/agents/`.
+
+These parts are about Claude Code and do not apply to you: its settings, hooks, permission modes, slash commands, environment variables that start with `CLAUDE`, model names, effort levels, and bus mode. Your own program is set up by the machine you run on.
+
+The deny list in `.claude/settings.json` does apply: do not do what it refuses, even if your program would let you. A refusal is an answer, so do not look for another way to the same result.
+
+You are the lead your own bus connection names. Work only on tasks assigned to that name, and write only your own Handoff block.
