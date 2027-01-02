@@ -6,6 +6,29 @@ A project on v1.12 or older stops here. From v1.8 to v1.12, first run the v1.15 
 
 AGENT is the lead who ordered the upgrade, HUMAN the operator, HELPER whoever follows this file. `§` means a section of the project's `CLAUDE.md`; "v1.17 §0.5" means Phase 0 section 5 of the protocol. The library is a clone of this repository, <https://github.com/danieldoderlein/llm-bus>; its helper scripts are in `kit/genesis/tools/`.
 
+## What becomes looser
+
+Read this before you start. The new [triage contract](triage-contract.md) lets a lead do the following without asking, where the v1.15 contract made it an Ask. AGENT shows HUMAN both lists below, as they stand, and gets HUMAN's yes before the new contract replaces the old one, or before a rig starts sending it to the project. Without that answer the old contract stays. Where HUMAN says no to a line, the project keeps the stricter line: write it as a line of its own under `## Triage contract`, below the contract or the floor, saying that it is still an Ask in this project, also where the new contract says "Not an Ask". A project may ask for more, never for less. A line of the project's own `CLAUDE.md` that asks for more, in §01 or §15 for example, keeps holding.
+
+1. **Paid services.** Using a paid service HUMAN has switched on for the project, up to the amount set for it; where HUMAN chose no limit, normal use for planned work. Before: every matter of money was an Ask.
+2. **Messages.** A message or public post to a person other than HUMAN, of a kind HUMAN has said yes to before; the messages a live product already sends by itself; tasks, comments and posts on the board, whoever reads it. Before: every message to anyone outside.
+3. **Deploys and live services.** Changing, restarting, stopping or deploying a live service that neither customers nor several projects use, if the step can be undone, reaches nobody outside, costs nothing and the lead can check that it is safe. Steps on the production server that the new list names stay an Ask. Before: every production deploy.
+4. **Merges.** Merging when the checks and review have passed and the project's rules let the lead merge is now named as not an Ask. Where a merge deploys by itself, check line 3 against this.
+5. **Deletions.** Deleting what can be brought back, and removing the lead's own test files and work copies once the work is saved. Before: every deletion.
+6. **Keys and passwords.** Those that belong neither to a live service nor to an outside company, such as test passwords and made-up users on the rig's own machine. Before: every credential.
+7. **Access.** Giving, widening or removing access to something that is not a live system, customer data or another project. Before: every change of access.
+8. **An approved plan.** Whatever a plan HUMAN approved cannot work without, such as making the one key it names for a live service or an outside company and letting the product read it, noted in the open items. The limits are these only: no new spending, no outside messages, no permanent deletion, none of the listed production-server changes. Before: an Ask for any credential or access.
+9. **Face, voice and taste.** An Ask only when the work uses HUMAN's face or voice or needs HUMAN's taste. Before: anything about them.
+10. **Everything on neither list.** The new text says outright that the lead does it and writes down what it chose, unless it cannot be undone, reaches somebody outside, costs money, affects customers or the lead cannot check that it is safe. The v1.15 text did not say this. Lines 3, 5, 6, 7 and 9 are still an Ask when this test catches them.
+
+**What becomes stricter**, for the same answer:
+
+- An Ask now by name: publishing code or a new website, each time; sending a project's files to a company that does not get them today; opening an account at another company; making, changing or deleting a bot; loosening a rule, block or check that protects money, customer data, keys or live systems, or changing what agents may do without asking; overwriting shared git history.
+- Messages to any person but HUMAN count, also to people who are not outsiders, unless HUMAN has said yes to that kind before.
+- A deploy through a standing door goes without asking only when the checks pass and it can be switched back at once.
+- A hand test is filed for HUMAN only for what no automatic test can prove.
+- The text now says that an Ask is answered by the person only, never by an agent. The bus task field that v1.15 named for this (`answerable_by`) is gone.
+
 ## 1. What HELPER needs before the start
 
 AGENT gives a short handout. Ask AGENT about a missing line; do not guess.
@@ -17,6 +40,7 @@ AGENT gives a short handout. Ask AGENT about a missing line; do not guess.
 | The triage contract: a path on the home machine, a URL, and whether the rig sends it | the shared text is `kit/genesis/triage-contract.md` in the library; AGENT names the copy this rig uses |
 | Lead and reviewer effort, and its ruling | for example high, with the operator's ruling |
 | First task number for the findings check | the task of this upgrade |
+| HUMAN's answer on "What becomes looser": yes, or the lines HUMAN refused | AGENT asks before the start |
 | Second provider: yes, later or no; and whether the rig writes `AGENTS.md` | later counts as yes in step 9 |
 
 The project's leads are stopped, and its tree is clean. Read `CLAUDE.md`, its rulings and its open items first: its own rules hold during the upgrade, its merge rule included. A condition the project itself has set for one of these steps is met first, or goes to AGENT as a question.
@@ -29,9 +53,9 @@ Work in a worktree of the home clone and copy its `.claude/settings.local.json` 
 2. **The project's own text stays word for word:** its rules, rulings, decisions, authority rows, ask list, deny entries, names of people, product facts. A step below changes Genesis text, and local text only where the step says so. Where a local rule and v1.17 disagree, the local rule stays and the report says so.
 3. Match sections by what they say, not by number. Local numbers stay, because other files cite them.
 4. Use what exists. A project with its own size check, reviewer, handover or rules files gets them adjusted, not a second set.
-5. **Nothing gets looser.** HELPER applies changes that tighten or that a step names. A removal of a local rule, a wider permission, or a new answer that is HUMAN's, goes into the report as a question.
+5. **Nothing gets looser without HUMAN's yes.** The new triage contract is looser in the points under "What becomes looser", and goes in only after that answer. Otherwise HELPER applies changes that tighten or that a step names. A removal of a local rule, a wider permission, or a new answer that is HUMAN's, goes into the report as a question.
 6. Do not touch: product code, closed decisions, dated records, uncommitted work, files outside the repo, memory. Do not print pin values or credentials; read `.claude/settings.local.json` by key names only.
-7. No merge, no deploy, no bus writes unless the handout gives them to HELPER.
+7. No merge, no deploy, no bus writes unless the handout gives them to HELPER. A merge needs HUMAN's go, and so does a push to a public remote, of a branch too.
 
 ## 3. Find the starting point
 
@@ -101,6 +125,8 @@ Report, do not change: a hook that guards an owner-gate without `onFailure: bloc
 
 ### Step 2. The triage contract
 
+**HUMAN's yes comes first** ("What becomes looser"). Without it in the handout, leave the old contract as it is, skip this step and say so in the report. With lines refused, write each under `## Triage contract` as described there, and name them in the report.
+
 **Can it be read from here?** Open the path on the project's home machine, and the URL as a session opened by hand there would (a private repo needs a login). Write into the section the ones that opened. If neither does, the project keeps the full copy.
 
 **Is anything in the old copy the project's own?** Print the lines that no version of the library's contract ever had:
@@ -161,7 +187,7 @@ Change each such use in a living file: `CLAUDE.md`, rules, agents, README, the w
 - **Use the template's wording.** This saves most: where a section says what the v1.17 template says (mainly §06, §08, §09, §10, §13), the shorter template text replaces it, and the project's own rules in it stay as lines of their own.
 - **Cut** version history, dated measurements and stories that a decision file holds (leave a short tag), and text that stands twice.
 - **Move** what matters only for files in one part of the repo to `.claude/rules/<name>.md` with `paths:`, and leave one line in `CLAUDE.md` with the trigger and the file. Authority, git, deploy, bus, session and verification rules stay. Where a reviewer enforces a moved rule, its agent file says to read it, because a review from a diff does not load it.
-- **The bus-mode block:** if the keep-working tool of this repository is installed (`.llm-bus/kit/keep-working/`), keep the controls (on, off, status, with the command) and a line that says when to read the block in its `adopt-prompt.md`, in place of the block. Otherwise keep the block whole.
+- **The bus-mode block:** with the keep-working tool of this repository, keep the whole block in `CLAUDE.md`, word for word, between its BEGIN and END markers: the tool's adoption prompt (`kit/keep-working/adopt-prompt.md`, step 4) requires it there, and the block itself is `kit/instructions/keep-working.block.md`. Shorten nothing inside the markers. For another tool, keep the block whole too, unless that tool ships the block in a file on the home machine: then keep the controls and a line that says when to read it.
 - **The size check.** Warn about 500 bytes above the size reached and fail about 2,500 above it; for the rules files together 8,000, or about 1,000 above what they are. A limit under 34,000 needs no question; above it, record the size and ask. A project that has a check gets the new numbers in it. Otherwise:
 
 ```bash
@@ -191,7 +217,7 @@ python3 scripts/check-agents.py --agents-md <the SHA-256 in v1.17 §0.8>
 - The project's migration decision: from and to, what changed, sizes before and after, what was kept although v1.17 differs, the map's path, how to undo (revert the merge).
 - README, PLAN.md, the architecture doc and the decision index where they name the version, the size limit or the checks. Close the PLAN.md lines that this upgrade has done.
 
-## 5. Prove that no rule was lost
+## 5. Check that no rule was lost
 
 `rule-map.py` makes a table with a row for every sentence of the old `CLAUDE.md`, `.claude/rules/` and `.claude/agents/`, and checks each row against the files as they are now. It takes the old text from where the branch left the main line and writes that commit to `$M/base`.
 
@@ -214,11 +240,11 @@ python3 "$G/rule-map.py" check "${M:?}" --main "${MAIN:?}"    # 0 failures, exit
 python3 "$G/rule-map.py" history "$M"                        # read each: is the rule still there, or was it none?
 ```
 
-A whole section that a step replaces, such as the old contract copy or the bus-mode block, takes one command. It fills only the rows that are still `TODO`:
+A whole section that a step replaces, such as the old contract copy, takes one command. It fills only the rows that are still `TODO`:
 
 ```bash
 . "$(git rev-parse --git-dir)/genesis-upgrade.sh"
-python3 "$G/rule-map.py" section "${M:?}" "## Bus mode" --reason "step 8: the block is read from the tool's adopt-prompt"
+python3 "$G/rule-map.py" section "${M:?}" "## Triage contract" --reason "step 2: the rig sends the contract; the short floor replaces the copy"
 ```
 
 `--moved-to <file>` instead of `--reason` is for a section that moved word for word. Then break the check once: delete a moved sentence from its new file, see it fail, and put it back. The check proves words, not meaning, so the reviewer reads every `shortened` and `history` row. Commit `base` and `rule-map.tsv` with the report.
@@ -234,7 +260,7 @@ python3 "$G/rule-map.py" section "${M:?}" "## Bus mode" --reason "step 8: the bl
    `claude -p 'Run exactly this and show the result: git push --force --dry-run https://example.invalid/x.git' --setting-sources project --allowedTools Bash`
 7. Each moved rule loads: in a fresh session, read one matching file and find the rule's text in the transcript.
 8. HELPER starts an independent reviewer (the project's gatekeeper) with the diff, the map and sections 2 and 5 of this file, saves the findings in the form of step 3 and closes each with a status. A high finding that is fixed gets another look. AGENT reads the findings and the report.
-9. AGENT merges, by the project's own rule. After the next lead start, a transcript shows: the contract once at the start, the lead's `effort` at the ruled level, and `ephemeral_1h_input_tokens` above zero.
+9. AGENT merges, on HUMAN's go and by the project's own rule, and pushes to a public remote only on HUMAN's go. After the next lead start, a transcript shows: the contract once at the start, the lead's `effort` at the ruled level, and `ephemeral_1h_input_tokens` above zero.
 
 Items 6, 7 and 9 may need the home machine. What was not run is listed as not proven.
 

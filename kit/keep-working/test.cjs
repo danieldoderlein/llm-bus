@@ -2613,27 +2613,27 @@ function runStatus(ctx, input, args) {
     }
     return { dir, r: runToggle(dir, ['preflight'], { CLAUDE_CONFIG_DIR: userCfg }) };
   };
-  // 150: another tool's hook reads its own marker, so it is named and the STOP HOOK line says nothing reads keep-working.on
+  // 158: another tool's hook reads its own marker, so it is named and the STOP HOOK line says nothing reads keep-working.on
   const busMode = run(userSettings('node /nonexistent/auto/stop-hook.cjs'));
-  assert('150 a user-level Stop hook that does not read keep-working.on is named with its file',
+  assert('158 a user-level Stop hook that does not read keep-working.on is named with its file',
     busMode.r.status === 0 && busMode.r.stdout.includes('user: a Stop hook that does not read keep-working.on: node /nonexistent/auto/stop-hook.cjs') &&
       busMode.r.stdout.includes(path.join(busMode.dir, 'usercfg', 'settings.json')));
-  assert('150b ...and with no kit hook anywhere the preflight says no Stop hook reads the marker (the verdict line is unchanged)',
+  assert('158b ...and with no kit hook anywhere the preflight says no Stop hook reads the marker (the verdict line is unchanged)',
     busMode.r.stdout.includes('STOP HOOK: no wired Stop hook reads keep-working.on') && busMode.r.stdout.includes('PREFLIGHT: CLEAR'));
-  // 150c: the same hook with a script that does read the marker is not named
+  // 158c: the same hook with a script that does read the marker is not named
   const readsIt = run(null, null, { 'other-hook.cjs': "const m = '.claude/keep-working.on';" });
   const own = path.join(readsIt.dir, 'other-hook.cjs');
   fs.writeFileSync(path.join(readsIt.dir, 'usercfg', 'settings.json'), userSettings('node ' + own));
   const readsIt2 = runToggle(readsIt.dir, ['preflight'], { CLAUDE_CONFIG_DIR: path.join(readsIt.dir, 'usercfg') });
-  assert('150c a Stop hook whose script reads keep-working.on is not named and counts as wired',
+  assert('158c a Stop hook whose script reads keep-working.on is not named and counts as wired',
     !readsIt2.stdout.includes('does not read keep-working.on') && !readsIt2.stdout.includes('STOP HOOK:'));
-  // 150d: the kit's own project hook is wired and an extra foreign one is named; no STOP HOOK line
+  // 158d: the kit's own project hook is wired and an extra foreign one is named; no STOP HOOK line
   const both = run(
     userSettings('node /nonexistent/auto/stop-hook.cjs'),
     JSON.stringify({ permissions: { ask: [], deny: [] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true' }] }] } }),
     { '.llm-bus/kit/keep-working/stop-hook.cjs': fs.readFileSync(path.join(__dirname, 'stop-hook.cjs'), 'utf8') },
   );
-  assert('150d the kit hook in the project plus a foreign user hook: the foreign one is named, no STOP HOOK line',
+  assert('158d the kit hook in the project plus a foreign user hook: the foreign one is named, no STOP HOOK line',
     both.r.stdout.includes('user: a Stop hook that does not read keep-working.on') && !both.r.stdout.includes('project: a Stop hook that does not read') && !both.r.stdout.includes('STOP HOOK:'));
 }
 
@@ -2652,31 +2652,31 @@ function runStatus(ctx, input, args) {
     return { dir, r: runToggle(dir, ['preflight'], { CLAUDE_CONFIG_DIR: userCfg }) };
   };
   const kitSource = fs.readFileSync(path.join(__dirname, 'stop-hook.cjs'), 'utf8');
-  // 151: a path that only ends the same letters is not the kit's, even though its name looks like it.
+  // 159: a path that only ends the same letters is not the kit's, even though its name looks like it.
   const lookalike = prep(userSettings('node /nonexistent/not-keep-working/stop-hook.cjs'));
-  assert('151 a path that only ends keep-working/stop-hook.cjs (no path boundary) is named, not counted as the kit hook',
+  assert('159 a path that only ends keep-working/stop-hook.cjs (no path boundary) is named, not counted as the kit hook',
     lookalike.r.stdout.includes('a Stop hook that does not read keep-working.on: node /nonexistent/not-keep-working/stop-hook.cjs') && lookalike.r.stdout.includes('STOP HOOK: no wired Stop hook reads'));
-  // 151b: a kit path that does not exist reads nothing.
+  // 159b: a kit path that does not exist reads nothing.
   const gone = prep(userSettings('node "@DIR@/.llm-bus/kit/keep-working/stop-hook.cjs" || true'));
-  assert('151b a kit-looking path whose file does not exist is named and counted as no hook', gone.r.stdout.includes('does not read keep-working.on') && gone.r.stdout.includes('STOP HOOK: no wired Stop hook reads'));
-  // 151c: the real file counts.
+  assert('159b a kit-looking path whose file does not exist is named and counted as no hook', gone.r.stdout.includes('does not read keep-working.on') && gone.r.stdout.includes('STOP HOOK: no wired Stop hook reads'));
+  // 159c: the real file counts.
   const real = prep(userSettings('node "@DIR@/.llm-bus/kit/keep-working/stop-hook.cjs" || true'), { '.llm-bus/kit/keep-working/stop-hook.cjs': kitSource });
-  assert('151c the same path with the kit file in place counts as wired', !real.r.stdout.includes('does not read') && !real.r.stdout.includes('STOP HOOK:'));
-  // 152: two hooks that read the marker (user and project) are flagged.
+  assert('159c the same path with the kit file in place counts as wired', !real.r.stdout.includes('does not read') && !real.r.stdout.includes('STOP HOOK:'));
+  // 160: two hooks that read the marker (user and project) are flagged.
   const two = prep(
     userSettings('node "@DIR@/.llm-bus/kit/keep-working/stop-hook.cjs" || true'),
     { '.llm-bus/kit/keep-working/stop-hook.cjs': kitSource, '.claude/settings.json': userSettings('node "$CLAUDE_PROJECT_DIR/.llm-bus/kit/keep-working/stop-hook.cjs" || true') },
   );
-  assert('152 two wired Stop hooks that read keep-working.on are flagged (woken twice per turn)', two.r.stdout.includes('STOP HOOK: 2 wired Stop hooks read keep-working.on'));
-  assert('152b one hook is not flagged', !real.r.stdout.includes('wired Stop hooks read'));
-  // 153: an unreadable source means "not confirmed", never a plain "no hook reads the marker".
+  assert('160 two wired Stop hooks that read keep-working.on are flagged (woken twice per turn)', two.r.stdout.includes('STOP HOOK: 2 wired Stop hooks read keep-working.on'));
+  assert('160b one hook is not flagged', !real.r.stdout.includes('wired Stop hooks read'));
+  // 161: an unreadable source means "not confirmed", never a plain "no hook reads the marker".
   const env = isolatedEnv({ CLAUDE_CODE_SESSION_ID: 'e2e00000-0153-4000-8000-000000000153', CLAUDECODE: '1' });
   const unresolved = toggleAt(os.tmpdir(), env, ['preflight']);
-  assert('153 an unresolved repo: STOP HOOK says not confirmed, not that no hook reads the marker',
+  assert('161 an unresolved repo: STOP HOOK says not confirmed, not that no hook reads the marker',
     unresolved.stdout.includes('STOP HOOK: not confirmed') && !unresolved.stdout.includes('STOP HOOK: no wired Stop hook'));
   const broken = prep('{ not json', {});
-  assert('153b an unparseable settings file: not confirmed', broken.r.stdout.includes('STOP HOOK: not confirmed'));
-  assert('153c nothing unreadable and no hook: still says plainly that none reads it', lookalike.r.stdout.includes('STOP HOOK: no wired Stop hook reads') && !lookalike.r.stdout.includes('not confirmed'));
+  assert('161b an unparseable settings file: not confirmed', broken.r.stdout.includes('STOP HOOK: not confirmed'));
+  assert('161c nothing unreadable and no hook: still says plainly that none reads it', lookalike.r.stdout.includes('STOP HOOK: no wired Stop hook reads') && !lookalike.r.stdout.includes('not confirmed'));
 }
 
 // ── Review round 7 - a quoted hook path with a space is one path ─────
@@ -2696,12 +2696,12 @@ function runStatus(ctx, input, args) {
   };
   const files = { 'My Tools/keep-working/stop-hook.cjs': kitSource };
   const dq = prep('node "@DIR@/My Tools/keep-working/stop-hook.cjs" || true', files);
-  assert('154 a double-quoted kit hook path with a space reads keep-working.on: not named, no STOP HOOK line',
+  assert('162 a double-quoted kit hook path with a space reads keep-working.on: not named, no STOP HOOK line',
     dq.status === 0 && dq.stdout.includes('PREFLIGHT:') && !dq.stdout.includes('does not read') && !dq.stdout.includes('STOP HOOK:'));
   const sq = prep("node '@DIR@/My Tools/keep-working/stop-hook.cjs' || true", files);
-  assert('154b the same with single quotes', !sq.stdout.includes('does not read') && !sq.stdout.includes('STOP HOOK:'));
+  assert('162b the same with single quotes', !sq.stdout.includes('does not read') && !sq.stdout.includes('STOP HOOK:'));
   const missing = prep('node "@DIR@/My Tools/keep-working/stop-hook.cjs" || true');
-  assert('154c a spaced quoted path whose file is missing is still named', missing.stdout.includes('does not read keep-working.on') && missing.stdout.includes('STOP HOOK: no wired Stop hook reads'));
+  assert('162c a spaced quoted path whose file is missing is still named', missing.stdout.includes('does not read keep-working.on') && missing.stdout.includes('STOP HOOK: no wired Stop hook reads'));
 }
 
 

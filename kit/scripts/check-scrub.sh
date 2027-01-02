@@ -6,7 +6,7 @@
 #   - Words, paths, em dash and emoji apply to every file.
 #   - The numbering patterns apply to every file except kit/genesis/*.md: the protocols use "ruling",
 #     "decision", "open item" as their own vocabulary.
-#   - In code files (.cjs, .mjs, .js, .sh) consecutive comment lines are also scanned joined into one line,
+#   - In code files (.cjs, .mjs, .js, .py, .sh) consecutive comment lines are also scanned joined into one line,
 #     so a name or id split over a line break is still caught.
 #   - The owner's llm-bus URL is allowed.
 #
@@ -53,9 +53,9 @@ ALLOW_URL_ERE='s#github\.com/danieldoderlein/llm-bus([^-A-Za-z0-9]|$)#\1#g'
 # Join consecutive comment lines (//, /*, *) of a code file into one line each, so a name or an id split
 # over a line break is matched. Non-comment lines pass through unchanged.
 join_comments() {
-  awk '
+  awk -v hash="$1" '
     { line = $0
-      if (match(line, /^[ \t]*([\/][\/]+|[\/][*]+|[*]+[\/]?)[ \t]*/)) {
+      if (match(line, hash ? "^[ \t]*#+[ \t]*" : "^[ \t]*([/][/]+|[/][*]+|[*]+[/]?)[ \t]*")) {
         body = substr(line, RLENGTH + 1)
         buf = (buf == "" ? body : buf " " body)
         next
@@ -107,8 +107,10 @@ scan() {
     case "$file" in ./genesis/*.md) structural=0 ;; esac
     check_text "$file" "$text" "$structural"
     case "$file" in
-      *.cjs|*.mjs|*.js|*.sh)
-        check_text "$file (comment lines joined)" "$(printf '%s\n' "$text" | join_comments)" "$structural" ;;
+      *.cjs|*.mjs|*.js)
+        check_text "$file (comment lines joined)" "$(printf '%s\n' "$text" | join_comments 0)" "$structural" ;;
+      *.py|*.sh)
+        check_text "$file (comment lines joined)" "$(printf '%s\n' "$text" | join_comments 1)" "$structural" ;;
     esac
     # Em dash (U+2014) and emoji: byte-level, so no locale or PCRE support is needed.
     if out="$(LC_ALL=C grep -n -E $'\xe2\x80\x94' "$dir/$file" || true)" && [ -n "$out" ]; then
@@ -132,7 +134,7 @@ self_test() {
   fi
   echo "self-test: clean directory passes"
   term="$(rot13 "gbaforet")"
-  for case_name in word dash id path name split owner-url clone-of-cloud genesis-vocab genesis-word emoji; do
+  for case_name in word dash id path name split split-py split-sh owner-url clone-of-cloud genesis-vocab genesis-word emoji; do
     rm -rf "$tmp"/planted.* "$tmp"/genesis/*
     expect_fail=1
     case "$case_name" in
@@ -142,6 +144,8 @@ self_test() {
       path) printf 'cd /Users/someone/code\n' >"$tmp/planted.md" ;;
       name) printf '// the coupling %s wanted to avoid\n' "$(rot13 "cnhy")" >"$tmp/planted.cjs" ;;
       split) printf '// rather than CLEAR. Decision\n// 025: an unparseable file\n' >"$tmp/planted.cjs" ;;
+      split-py) printf '# rather than CLEAR. Decision\n# 025: an unparseable file\n' >"$tmp/planted.py" ;;
+      split-sh) printf '  # rather than CLEAR. Decision\n  # 025: an unparseable file\n' >"$tmp/planted.sh" ;;
       owner-url) printf 'git clone https://github.com/danieldoderlein/llm-bus ~/llm-bus\n' >"$tmp/planted.md"; expect_fail=0 ;;
       clone-of-cloud) printf 'see https://github.com/danieldoderlein/llm-bus-cloud\n' >"$tmp/planted.md" ;;
       genesis-vocab) printf 'a ruling and an open item, Decision 051\n' >"$tmp/genesis/x.md"; expect_fail=0 ;;

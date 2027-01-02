@@ -48,7 +48,8 @@ forward in place - code, decisions and local rules survive:
 Since v1.15, the previous public version (v1.16 was not published separately):
 
 - **Less text, measured in bytes.** The instruction file has a byte budget, and rules for one part of the repo
-  move to path-scoped rules files, with a script that proves no rule was lost.
+  move to path-scoped rules files, with a script that checks that every old rule has a row (kept, shortened,
+  moved or dropped with the reason); whether the meaning survived is for the reviewer.
 - **A fixed model and effort level per role,** and a re-read of all instruction text at a new model generation.
 - **One checked form for review findings,** with rules for when another round runs.
 - **An ask list that names exact actions,** and says what needs no asking. The triage contract is sent at
@@ -56,6 +57,17 @@ Since v1.15, the previous public version (v1.16 was not published separately):
 - **Helpers where they pay off,** and cautions removed when their reason is gone.
 - **A one-hour prompt cache** for sessions that wait.
 - **Optionally, leads from two providers,** one at a time. Designed, not yet proven in use.
+
+### What becomes looser
+
+In places the new triage contract lets an agent do without asking what v1.15 made an Ask. The upgrade needs your
+yes first, and any line you refuse stays strict in your project. In short: normal use of a paid service you
+switched on; messages of a kind you said yes to before, a live product's own messages and board posts; deploys of
+live services that neither customers nor several projects use; merges that passed checks and review; deletions that
+can be undone; test keys, and access to things that are not live systems, customer data or another project; what an
+approved plan cannot work without; face, voice and taste only where they are used or needed; and anything on neither
+list that is safe to do. The full list, with what becomes stricter, is in
+[claude-code-upgrade.md](claude-code-upgrade.md).
 
 ## Names
 

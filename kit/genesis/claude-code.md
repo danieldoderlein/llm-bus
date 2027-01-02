@@ -6,6 +6,8 @@ v1.17 is this protocol's version, not a Claude Code release.
 **Objective:** Bootstrap a project-specific development environment from Claude Code's native parts (`CLAUDE.md`, path-scoped rules, skills, agents in `.claude/agents/`, settings and hooks) for long-running autonomous work: drift resistance, independent review, a clear line around real-world side effects, a permission posture that survives an unattended session, one home machine, and optional coordination through [LLM Bus](https://llm-bus.com). Interactive sessions and the platform's own autonomous agents run on the same files.
 **Constraint:** Use documented Claude Code formats only. The one file for another vendor's program is the short `AGENTS.md` of Phase 0 §8.
 
+**The library** is the public repository this protocol is published in, <https://github.com/danieldoderlein/llm-bus>. The helper files named below are in its folder `kit/genesis/tools/`, beside the shared triage contract in `kit/genesis/` and the keep-working tool in `kit/keep-working/`; get them by cloning the repository, or download a file raw from its GitHub page.
+
 **The Currency Rule:** This protocol fixes structure: where files live, which sections exist, how the documents hold together. Feature details (frontmatter keys, hook events and types, permission modes, effort levels, bundled skills, model aliases, the OKF format of Phase 9, the bus's tools) move faster than this text. Check them against their official source before generating a file; for the bus that is its live `guide()`. On a detail the docs win; on structure this protocol wins.
 
 **The build floor:** The docs describe the newest build; a rig runs the one it has, and the terminal CLI and an IDE extension are separate binaries on separate update tracks. So check both versions, confirm that this build accepts the detail, and prove that the config loaded (Phase 0 §3). The floor is Claude Code 2.1.293, for the permission fixes that Phase 0 §6 relies on, on the `latest` channel (`autoUpdatesChannel`).
@@ -24,7 +26,7 @@ The public version before this one is v1.15, which is in this repository's git h
 6. **The triage contract is sent at session start;** `CLAUDE.md` keeps a short floor, not a copy (Phase 4).
 7. **A new model generation or major build triggers a re-read of all instruction text,** with a record (Phase 0 §5, template §06).
 8. **"Never" carries its scope and reason** (template §00), because current models follow it to the letter.
-9. **The ask list names exact actions, and says what needs no asking** (template §15).
+9. **The ask list names exact actions, and says what needs no asking** (template §15). In places this is looser than v1.15: see "What becomes looser" in the [upgrade guide](claude-code-upgrade.md), which needs the operator's yes.
 10. **Cautions are pruned** when their reason is gone, memory included (Phase 0 §4, template §06).
 11. **Helpers are used where they pay off,** not by standing order (Phase 0 §2).
 12. **A project can have leads from two providers,** one at a time (Phase 0 §8). Not proven in use yet. This replaces the earlier rule of no `AGENTS.md`.
@@ -40,7 +42,7 @@ The public version before this one is v1.15, which is in this repository's git h
 - **Budget in bytes.** Aim for about 16,000 bytes, or 20,000 with §13. The check in the verify suite (Phase 3 item 7) warns above 24,000 and fails above 32,000 in a new project; path-scoped rules files fail above 8,000 together. Raising a ceiling is a decision. Write short lines and lists; dense paragraphs are followed less well.
 - **Where a rule lives.** In `CLAUDE.md` if it must hold on every turn: authority, active conventions, triggers. Otherwise on a surface that is loaded when it matters: an agent file, a skill, a script inside verify, a setting or hook, a decision file linked from its rule. A pointer that does not say when to read the file is not followed.
 - **Path-scoped rules** (`.claude/rules/<name>.md` with a `paths:` list). They load when Claude reads, writes or edits a matching file, in helpers too. They do not load on a shell edit, a git or cloud command, an MCP call, a deploy, or a review from a diff, and a write of a new file may come before the rule is seen. So a moved rule leaves one line in `CLAUDE.md` naming its trigger and its file, and an agent that enforces the rule is told in its own file to read it. Authority, git, deploy, bus and session rules do not move.
-- **Proof of a move.** Nothing is cut on a feeling of overlap. A move or cut of more than a few rules gets a map with a row per old sentence: kept, shortened, moved or dropped with the reason, checked by a script (the library's `tools/rule-map.py`, beside this file).
+- **Proof of a move.** Nothing is cut on a feeling of overlap. A move or cut of more than a few rules gets a map with a row per old sentence: kept, shortened, moved or dropped with the reason, checked by a script (the library's `tools/rule-map.py`).
 - **The deletion test.** Would removing this line cause a wrong action? If not, cut it. `@path` imports save nothing: they expand at launch.
 - One `CLAUDE.md` at the root. A subdirectory gets one only for context that belongs to that module. The user-level `~/.claude/CLAUDE.md` is the operator's and is not edited during bootstrap.
 
@@ -279,7 +281,7 @@ Create one root `CLAUDE.md` from the template. §13 only with question 7, §14 w
 
 **`## Triage contract`.** The contract says when to act, ask or hand off. It has one source, kept by the rig; the shared text is published beside this protocol as [triage-contract.md](triage-contract.md). Where the rig sends it at session start, `CLAUDE.md` carries only the short section in the template: the pointer, and a floor for a session that was opened by hand. Prove from the project that the path or the URL opens; a link into a private repo does not open for everybody. Where nothing sends it, or neither opens, the section holds the contract word for word and is re-copied from the source, not edited. A project whose own runner sends its own fork keeps the fork.
 
-The bus-mode slot holds the tool's own block, or the controls and a trigger that says when to read that block; not both.
+The bus-mode slot holds the tool's own block, or the controls and a trigger that says when to read that block; not both. The keep-working block is held whole: its adoption prompt requires it in `CLAUDE.md`.
 
 ---
 
@@ -505,7 +507,7 @@ The gatekeeper can also read a spec before work starts on it (optional): what wo
 
 ## Bus mode (question 7, and unattended)
 
-A Stop hook that checks the board when a turn ends and wakes the session if it has work. The [keep-working](../keep-working/README.md) tool beside this protocol is one implementation: read "bus mode" as its keep-working mode, with the command and marker names its README gives. Install it **once per machine**: one hook in the user settings, one shared script with its tests. Its marker (`<repo>/.claude/bus-mode.on`, gitignored, off by default) is per repo and armed only at home. Run its preflight first: it lists every `ask` rule in the merged settings.
+A Stop hook that checks the board when a turn ends and wakes the session if it has work. The [keep-working](../keep-working/README.md) tool beside this protocol is one implementation: read "bus mode" as its keep-working mode, with the command and marker names its README gives. Wire the hook in one place, not both, since two Stop hooks can wake a session twice. On a machine that runs several projects' leads, use one hook in the user settings with one shared script, and run the installer with `--no-stop-hook`. For a single project, keep the installer's default, a hook in the project's settings. Its marker (`<repo>/.claude/bus-mode.on`, gitignored, off by default) is per repo and armed only at home. Run its preflight first: it lists every `ask` rule in the merged settings.
 
 What the tool must keep:
 - a fixed limit on wakes per operator message, which holds whatever the board says;
